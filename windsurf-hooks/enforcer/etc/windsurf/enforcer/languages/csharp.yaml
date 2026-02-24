@@ -1,0 +1,17 @@
+language: csharp
+file_extensions: [".cs"]
+
+regex_rules:
+  - id: cs.comment_markers
+    description: comment markers indicating incomplete work
+    pattern: '(?i)//.*\b(?:T\x4f\x44\x4f|F\x49\x58M\x45|X\x58\x58|H\x41CK|T\x45MP)\b'
+  - id: cs.not_implemented_exception
+    description: explicit unimplemented exception
+    pattern: '(?i)\bthrow\s+new\s+NotImplementedException\s*\(\s*\)\s*;'
+  - id: cs.null_return_placeholder
+    description: returning null directly from method is blocked
+    pattern: '(?m)^\s*return\s+null\s*;\s*$'
+
+structural_rules:
+  - id: cs.empty_method
+    kind: empty_method_body

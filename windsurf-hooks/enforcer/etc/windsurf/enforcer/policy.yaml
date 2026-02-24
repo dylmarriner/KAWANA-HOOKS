@@ -1,0 +1,50 @@
+version: 3
+
+logging:
+  jsonl_path: /var/log/windsurf/enforcer.jsonl
+  mode: append
+  include_source_excerpt: true
+  excerpt_max_bytes: 240
+
+behavior:
+  fail_closed: true
+  unknown_language: block
+  unreadable_input: block
+  max_input_bytes: 5242880
+
+enforcement:
+  # Phase 1: Regex structural bans
+  regex_enabled: true
+  
+  # Phase 2: AST structural rules (empty bodies, etc.)
+  ast_enabled: true
+  require_parsers: true
+  
+  # Phase 3: AST semantic rules (forbidden calls, unsafe patterns)
+  semantic_enabled: true
+  
+  # Phase 4: Flow-sensitive checks (loops, resources, error handling)
+  flow_checks_enabled: true
+  
+  # Phase 5: Dependency + secret scanning
+  dependency_scan_enabled: true
+  
+  # Zero tolerance
+  max_violations: 0
+
+inputs:
+  accepted_events:
+    - pre_generate
+    - post_generate
+
+language_registry:
+  python: ./languages/python.yaml
+  javascript: ./languages/javascript.yaml
+  typescript: ./languages/typescript.yaml
+  java: ./languages/java.yaml
+  csharp: ./languages/csharp.yaml
+  cpp: ./languages/cpp.yaml
+  go: ./languages/go.yaml
+  rust: ./languages/rust.yaml
+  php: ./languages/php.yaml
+  swift: ./languages/swift.yaml

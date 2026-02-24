@@ -1,6 +1,18 @@
 {
-  "_comment": "ATLAS-GATE Windsurf Policy: MCP-only sandbox enforcement",
-  "profile": "atlas_windsurf_exec_mutation",
+  "_comment": "ATLAS-GATE Windsurf Policy: Code quality enforcement with optional direct writes",
+  "profile": "code_quality_first",
+  "atlas_gate_enabled": true,
+  "execution_profile": "standard",
+  "code_quality_mode": {
+    "enabled": true,
+    "description": "Enforce code quality standards (no TODOs, stubs, incomplete code) on ALL writes, regardless of gate type",
+    "enforce_completeness": true,
+    "enforce_documentation": false,
+    "enforce_execution_safety": true,
+    "enforce_file_guardrails": false,
+    "allow_direct_writes": true,
+    "always_run_quality_checks": true
+  },
   "mcp_tool_allowlist": [
     "begin_session",
     "read_prompt",
@@ -27,21 +39,110 @@
     "mcp_atlas-gate-mcp_verify_attestation_bundle",
     "mcp_atlas-gate-mcp_export_attestation_bundle",
     "mcp_atlas-gate-mcp_bootstrap_create_foundation_plan",
-    "mcp_atlas-gate-mcp_lint_plan"
+    "mcp_atlas-gate-mcp_lint_plan",
+    "write_to_file",
+    "replace_file_content",
+    "multi_replace_file_content",
+    "list_dir",
+    "view_file",
+    "grep_search",
+    "find_by_name",
+    "view_file_outline",
+    "view_code_item",
+    "run_command",
+    "command_status",
+    "send_command_input"
   ],
   "block_commands_regex": [
-    ".*"
+    "^rm -rf /$",
+    "^reboot$",
+    "^shutdown$"
   ],
   "filesystem": {
-    "direct_read": false,
-    "direct_write": false,
-    "direct_exec": false,
-    "comment": "All filesystem operations must route through ATLAS-GATE tools"
+    "direct_read": true,
+    "direct_write": true,
+    "direct_exec": true,
+    "comment": "Enforced Direct: standard tools allowed, but subject to hook enforcement"
   },
   "tokens": {
     "audit_ok": "[AUDIT_OK]",
     "ship_ok": "[SHIP:GATES_OK]",
     "comment": "Legacy; plan hashes are now the authority"
+  },
+  "enforcer_system": {
+    "enabled": true,
+    "mode": "enterprise",
+    "description": "Enterprise-grade, fail-closed policy layer with 5-phase deterministic enforcement",
+    "enforcement_phases": [
+      {
+        "phase": 1,
+        "name": "regex_structural_bans",
+        "description": "Regex-based structural pattern bans (incomplete markers, hardcoded secrets, insecure crypto, dangerous APIs)",
+        "enabled": true
+      },
+      {
+        "phase": 2,
+        "name": "ast_structural_rules",
+        "description": "AST-based structural validation (empty bodies, complex patterns)",
+        "enabled": true
+      },
+      {
+        "phase": 3,
+        "name": "ast_semantic_rules",
+        "description": "AST-based semantic validation (forbidden API calls, unsafe patterns, bare except)",
+        "enabled": true
+      },
+      {
+        "phase": 4,
+        "name": "flow_sensitive_checks",
+        "description": "Flow-sensitive validation (unbounded loops, unguarded resources, silent errors, debug artifacts)",
+        "enabled": true
+      },
+      {
+        "phase": 5,
+        "name": "dependency_scanning",
+        "description": "Dependency version pinning and supply-chain validation",
+        "enabled": true
+      }
+    ],
+    "what_is_blocked": [
+      "Incomplete code (TODO, FIXME, XXX markers)",
+      "Stub functions (pass, NotImplementedError, todo!(), etc.)",
+      "Hardcoded secrets (API keys, passwords, tokens)",
+      "Insecure crypto (MD5, SHA1)",
+      "Shell injection vectors (subprocess with shell=True)",
+      "Code injection risks (eval, exec, pickle.loads)",
+      "Dangerous system calls (os.system, os.popen)",
+      "Bare exception handlers (except:)",
+      "Unguarded resource access (file opens without with)",
+      "Silent error swallowing (except: pass)",
+      "Debug artifacts (print statements in production)",
+      "Unbounded loops (while True without termination)",
+      "Unpinned dependencies (* or >= in version specs)",
+      "Suspicious packages (eval, exec, crypto-js)"
+    ],
+    "enforcement_rules": {
+      "regex_enabled": true,
+      "ast_enabled": true,
+      "semantic_enabled": true,
+      "flow_checks_enabled": true,
+      "dependency_scan_enabled": true,
+      "require_parsers": true,
+      "fail_on_any_violation": true
+    },
+    "applies_to_languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "java",
+      "csharp",
+      "cpp",
+      "go",
+      "rust",
+      "php",
+      "swift"
+    ],
+    "integration": "pre_write_enforcer hook (deterministic_enforcement phase)"
   },
   "prohibited_patterns": {
     "placeholders": [

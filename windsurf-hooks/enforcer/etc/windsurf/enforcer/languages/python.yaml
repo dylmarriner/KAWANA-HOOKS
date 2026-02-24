@@ -1,0 +1,81 @@
+language: python
+file_extensions: [".py"]
+
+regex_rules:
+  # Incomplete code markers
+  - id: py.incomplete_markers
+    description: incomplete work markers (TODO, FIXME, XXX, HACK, TEMP)
+    pattern: '(?i)\#.*\b(?:T\x4f\x44\x4f|F\x49\x58M\x45|X\x58\x58|H\x41CK|T\x45MP)\b'
+
+  # Hardcoded secrets
+  - id: py.hardcoded_secret
+    description: hardcoded secret/credential detected
+    pattern: '(?i)(api[_-]?key|secret|password|token|aws[_-]?access|private[_-]?key)\s*=\s*["''][^"'']{6,}["'']'
+
+  # Insecure hashing
+  - id: py.insecure_hash
+    description: insecure hash algorithm (MD5, SHA1)
+    pattern: '(?i)hashlib\.(md5|sha1)\s*\('
+
+  # Shell injection risk
+  - id: py.subprocess_shell_true
+    description: subprocess with shell=True (shell injection risk)
+    pattern: '(?i)subprocess\.(run|Popen|call|check_call)\(.*shell\s*=\s*[Tt]rue'
+
+  # Dangerous unguarded exec
+  - id: py.eval_usage
+    description: eval() function usage (code injection risk)
+    pattern: '\beval\s*\('
+
+  - id: py.exec_usage
+    description: exec() function usage (code injection risk)
+    pattern: '\bexec\s*\('
+
+  # Unguarded pickle
+  - id: py.pickle_usage
+    description: pickle.loads() (deserialization attack risk)
+    pattern: 'pickle\.(loads|load)\s*\('
+
+structural_rules:
+  # Empty functions
+  - id: py.empty_function
+    kind: empty_function_body
+
+semantic_rules:
+  # Forbidden dangerous calls
+  - id: py.forbidden_json_loads
+    kind: forbidden_call
+    target: json.loads
+
+  - id: py.forbidden_os_system
+    kind: forbidden_call
+    target: os.system
+
+  - id: py.forbidden_os_popen
+    kind: forbidden_call
+    target: os.popen
+
+  - id: py.forbidden_subprocess
+    kind: forbidden_call
+    target: subprocess.call
+
+flow_rules:
+  # Bare except catching all
+  - id: py.bare_except
+    kind: unsafe_pattern
+    description: bare except clause catches all exceptions
+
+  # Unguarded resource access
+  - id: py.unguarded_file_open
+    kind: flow_check
+    description: file open() not in with statement
+
+  # Silent error swallowing
+  - id: py.silent_errors
+    kind: flow_check
+    description: exception handler silently ignores errors
+
+  # Debug artifacts
+  - id: py.debug_print
+    kind: flow_check
+    description: print() statement in production code

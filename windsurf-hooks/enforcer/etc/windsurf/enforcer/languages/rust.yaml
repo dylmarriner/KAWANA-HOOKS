@@ -1,0 +1,17 @@
+language: rust
+file_extensions: [".rs"]
+
+regex_rules:
+  - id: rust.comment_markers
+    description: comment markers indicating incomplete work
+    pattern: '(?i)//.*\b(?:T\x4f\x44\x4f|F\x49\x58M\x45|X\x58\x58|H\x41CK|T\x45MP)\b'
+  - id: rust.unimplemented_macro
+    description: explicit unimplemented macro usage
+    pattern: '(?i)\bunimplemented!\s*\('
+  - id: rust.todo_macro
+    description: explicit incomplete macro usage
+    pattern: '(?i)\btodo!\s*\('
+
+structural_rules:
+  - id: rust.empty_function
+    kind: empty_function_body

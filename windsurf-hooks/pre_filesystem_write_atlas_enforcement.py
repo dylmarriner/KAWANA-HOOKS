@@ -27,6 +27,10 @@ If execution_profile is execution_only:
 - Zero direct filesystem writes allowed
 - All file operations must be requested via atlas_gate.write
 - Violations block immediately, no fallback
+
+Otherwise:
+- Direct writes allowed if atlas_gate_enabled is false in policy.json.
+- Still subject to common forbidden path/extension checks.
 """
 
 import json
@@ -204,6 +208,7 @@ def main():
     text = POLICY_PATH.read_text().strip() if POLICY_PATH.exists() else ""
     policy = json.loads(text) if text else {}
 
+    atlas_gate_enabled = policy.get("atlas_gate_enabled", True)
     execution_profile = policy.get("execution_profile", "standard")
 
     # In locked mode: ALL filesystem writes blocked

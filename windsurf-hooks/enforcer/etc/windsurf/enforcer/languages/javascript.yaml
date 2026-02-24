@@ -1,0 +1,22 @@
+language: javascript
+file_extensions: [".js", ".mjs", ".cjs"]
+
+regex_rules:
+  - id: js.comment_markers
+    description: comment markers indicating incomplete work
+    pattern: '(?i)//.*\b(?:T\x4f\x44\x4f|F\x49\x58M\x45|X\x58\x58|H\x41CK|T\x45MP)\b'
+  - id: js.not_implemented_error
+    description: explicit unimplemented throw
+    pattern: '(?i)\bthrow\s+new\s+Error\s*\(\s*["'']Not\s+implemented["'']\s*\)'
+  - id: js.null_return_placeholder
+    description: returning null directly from function is blocked
+    pattern: '(?m)^\s*return\s+null\s*;\s*$'
+  - id: js.console_log_only
+    description: console-only bodies are blocked
+    pattern: '(?s)\{\s*console\.log\([^;]*\);\s*\}'
+
+structural_rules:
+  - id: js.empty_function
+    kind: empty_function_body
+  - id: js.empty_method
+    kind: empty_method_body

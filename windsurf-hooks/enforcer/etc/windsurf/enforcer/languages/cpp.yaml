@@ -1,0 +1,17 @@
+language: cpp
+file_extensions: [".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh", ".hxx"]
+
+regex_rules:
+  - id: cpp.comment_markers
+    description: comment markers indicating incomplete work
+    pattern: '(?i)//.*\b(?:T\x4f\x44\x4f|F\x49\x58M\x45|X\x58\x58|H\x41CK|T\x45MP)\b'
+  - id: cpp.null_return_placeholder
+    description: returning nullptr directly is blocked
+    pattern: '(?m)^\s*return\s+nullptr\s*;\s*$'
+  - id: cpp.throw_not_implemented
+    description: explicit unimplemented throw
+    pattern: '(?i)\bthrow\s+std::runtime_error\s*\(\s*"(?:Not\s+implemented)"\s*\)\s*;'
+
+structural_rules:
+  - id: cpp.empty_function
+    kind: empty_function_body

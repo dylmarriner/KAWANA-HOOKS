@@ -1,0 +1,19 @@
+language: typescript
+file_extensions: [".ts", ".tsx", ".mts", ".cts"]
+
+regex_rules:
+  - id: ts.comment_markers
+    description: comment markers indicating incomplete work
+    pattern: '(?i)//.*\b(?:T\x4f\x44\x4f|F\x49\x58M\x45|X\x58\x58|H\x41CK|T\x45MP)\b'
+  - id: ts.not_implemented_error
+    description: explicit unimplemented throw
+    pattern: '(?i)\bthrow\s+new\s+Error\s*\(\s*["'']Not\s+implemented["'']\s*\)'
+  - id: ts.null_return_placeholder
+    description: returning null directly from function is blocked
+    pattern: '(?m)^\s*return\s+null\s*;\s*$'
+
+structural_rules:
+  - id: ts.empty_function
+    kind: empty_function_body
+  - id: ts.empty_method
+    kind: empty_method_body

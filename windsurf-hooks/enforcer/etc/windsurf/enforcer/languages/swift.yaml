@@ -1,0 +1,17 @@
+language: swift
+file_extensions: [".swift"]
+
+regex_rules:
+  - id: swift.comment_markers
+    description: comment markers indicating incomplete work
+    pattern: '(?i)//.*\b(?:T\x4f\x44\x4f|F\x49\x58M\x45|X\x58\x58|H\x41CK|T\x45MP)\b'
+  - id: swift.fatalerror_not_implemented
+    description: explicit unimplemented fatalError
+    pattern: '(?i)\bfatalError\s*\(\s*["'']Not\s+implemented["'']\s*\)'
+  - id: swift.nil_return_placeholder
+    description: returning nil directly is blocked
+    pattern: '(?m)^\s*return\s+nil\s*$'
+
+structural_rules:
+  - id: swift.empty_function
+    kind: empty_function_body

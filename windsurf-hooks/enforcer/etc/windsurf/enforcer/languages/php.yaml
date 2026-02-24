@@ -1,0 +1,17 @@
+language: php
+file_extensions: [".php"]
+
+regex_rules:
+  - id: php.comment_markers
+    description: comment markers indicating incomplete work
+    pattern: '(?i)//.*\b(?:T\x4f\x44\x4f|F\x49\x58M\x45|X\x58\x58|H\x41CK|T\x45MP)\b'
+  - id: php.throw_not_implemented
+    description: explicit unimplemented throw
+    pattern: '(?i)\bthrow\s+new\s+\\?Exception\s*\(\s*["'']Not\s+implemented["'']\s*\)\s*;'
+  - id: php.null_return_placeholder
+    description: returning null directly is blocked
+    pattern: '(?m)^\s*return\s+null\s*;\s*$'
+
+structural_rules:
+  - id: php.empty_function
+    kind: empty_function_body

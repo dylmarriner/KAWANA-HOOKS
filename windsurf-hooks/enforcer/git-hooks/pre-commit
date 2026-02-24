@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Get the enforcer script location
+enforcer_bin="$(cd "$(dirname "${BASH_SOURCE[0]}")/../bin" && pwd)/windsurf-enforce"
+export PYTHONPATH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd):${PYTHONPATH:-}"
+
+tier_name="${WINDSURF_TIER:-enterprise}"
+
+changed_files="$(git diff --cached --name-only --diff-filter=ACMRT)" || true
+if [[ -z "${changed_files}" ]]; then
+  exit 0
+fi
+
+build_inputs_json() {
+  python3 - <<'PY'
+import json, os, subprocess, sys
+
+tier = os.environ.get("WINDSURF_TIER", "enterprise")
+try:
+    files = subprocess.check_output(["git", "diff", "--cached", "--name-only", "--diff-filter=ACMRT"], text=True).splitlines()
+except subprocess.CalledProcessError:
+    files = []
+
+def language_from_path(path: str):
+    lower = path.lower()
+    mapping = {
+        ".py": "python",
+        ".js": "javascript",
+        ".mjs": "javascript",
+        ".cjs": "javascript",
+        ".ts": "typescript",
+        ".tsx": "typescript",
+        ".mts": "typescript",
+        ".cts": "typescript",
+        ".java": "java",
+        ".cs": "csharp",
+        ".cc": "cpp",
+        ".cpp": "cpp",
+        ".cxx": "cpp",
+        ".h": "cpp",
+        ".hpp": "cpp",
+        ".hh": "cpp",
+        ".hxx": "cpp",
+        ".go": "go",
+        ".rs": "rust",
+        ".php": "php",
+        ".swift": "swift",
+    }
+    for ext, lang in mapping.items():
+        if lower.endswith(ext):
+            return lang
+    return None
+
+payloads = []
+for path in files:
+    lang = language_from_path(path)
+    if not lang:
+        continue
+    payloads.append({
+        "event": "post_generate",
+        "tier": tier,
+        "language": lang,
+        "inputs": [{"path": path}]
+    })
+
+for p in payloads:
+    print(json.dumps(p, ensure_ascii=False))
+PY
+}
+
+while IFS= read -r payload; do
+  if [[ -z "${payload}" ]]; then
+    continue
+  fi
+  if ! printf '%s' "${payload}" | bash "${enforcer_bin}" post >/dev/null 2>&1; then
+    printf '%s\n' "windsurf: enforcement blocked write"
+    exit 2
+  fi
+done < <(build_inputs_json)
+
+exit 0

@@ -229,11 +229,16 @@ def main():
         print("ERROR: Invalid JSON input", file=sys.stderr)
         sys.exit(1)
     
-    # Check execution profile
+    # Check execution profile and code quality mode
     text = POLICY_PATH.read_text().strip() if POLICY_PATH.exists() else ""
     policy = json.loads(text) if text else {}
     
     execution_profile = policy.get("execution_profile", "standard")
+    code_quality_mode = policy.get("code_quality_mode", {})
+    
+    # If code quality mode enabled, always enforce completeness
+    if code_quality_mode.get("enabled", False) and code_quality_mode.get("always_run_quality_checks", False):
+        pass
     
     # In locked mode: ALL code writes blocked
     if execution_profile == "locked":

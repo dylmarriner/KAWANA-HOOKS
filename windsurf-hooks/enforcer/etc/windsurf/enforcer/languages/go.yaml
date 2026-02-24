@@ -1,0 +1,17 @@
+language: go
+file_extensions: [".go"]
+
+regex_rules:
+  - id: go.comment_markers
+    description: comment markers indicating incomplete work
+    pattern: '(?i)//.*\b(?:T\x4f\x44\x4f|F\x49\x58M\x45|X\x58\x58|H\x41CK|T\x45MP)\b'
+  - id: go.panic_not_implemented
+    description: explicit unimplemented panic
+    pattern: '(?i)\bpanic\s*\(\s*"(?:Not\s+implemented)"\s*\)'
+  - id: go.zero_value_return
+    description: returning zero values directly is blocked when sole statement
+    pattern: '(?s)\{\s*return\s+(?:0|""|false|nil)\s*\}'
+
+structural_rules:
+  - id: go.empty_function
+    kind: empty_function_body

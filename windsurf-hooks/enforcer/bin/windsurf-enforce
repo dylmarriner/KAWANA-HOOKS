@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PYTHONPATH="${script_dir}:${PYTHONPATH:-}"
+
+if [[ "${1:-}" == "pre" ]]; then
+  exec python3 "${script_dir}/hooks/pre_generate.py"
+elif [[ "${1:-}" == "post" ]]; then
+  exec python3 "${script_dir}/hooks/post_generate.py"
+else
+  printf '%s\n' '{"allowed":false,"error":"usage: windsurf-enforce pre|post"}'
+  exit 2
+fi
