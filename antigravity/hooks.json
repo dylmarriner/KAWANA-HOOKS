@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "pre_mcp_tool_use": [
+      {
+        "command": "python3 /usr/local/share/antigravity-hooks/pre_mcp_tool_antigravity.py",
+        "show_output": true,
+        "phase": "antigravity_mcp_gate"
+      },
+      {
+        "command": "python3 /usr/local/share/antigravity-hooks/pre_plan_auditor.py",
+        "show_output": true,
+        "phase": "antigravity_debt_auditor"
+      },
+      {
+        "command": "python3 /usr/local/share/antigravity-hooks/pre_write_plan_policy.py",
+        "show_output": true,
+        "phase": "antigravity_plan_enforcer"
+      }
+    ],
+    "pre_write_code": [
+      {
+        "command": "python3 /usr/local/share/antigravity-hooks/pre_write_code_policy.py",
+        "show_output": true,
+        "phase": "antigravity_code_policy"
+      }
+    ]
+  }
+}

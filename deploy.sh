@@ -17,11 +17,15 @@ if [[ ! -d "${REPO_DIR}/windsurf-hooks" ]]; then
 fi
 
 WINDSURF_HOOKS_SRC="${REPO_DIR}/windsurf-hooks"
+ANTIGRAVITY_HOOKS_SRC="${REPO_DIR}/antigravity-hooks"
 WINDSURF_SRC="${REPO_DIR}/windsurf"
+ANTIGRAVITY_SRC="${REPO_DIR}/antigravity"
 
 WINDSURF_HOOKS_DEST1="/usr/local/share/windsurf-hooks"
 WINDSURF_HOOKS_DEST2="/root/.codeium/hooks"
 WINDSURF_DEST="/etc/windsurf"
+ANTIGRAVITY_HOOKS_DEST="/usr/local/share/antigravity-hooks"
+ANTIGRAVITY_DEST="/etc/antigravity"
 
 # User/Group for permissions (adjust if needed)
 OWNER="root:root"
@@ -106,6 +110,249 @@ verify_deployment() {
     log_info "Verification passed for $dest"
 }
 
+integrate_antigravity_skills_into_windsurf() {
+    local antigravity_skills_src="${ANTIGRAVITY_SRC}/skills"
+    local windsurf_skills_dest="${WINDSURF_DEST}/skills"
+
+    if [[ ! -d "$antigravity_skills_src" ]]; then
+        log_error "Antigravity skills source not found: $antigravity_skills_src"
+        return 1
+    fi
+
+    if [[ ! -d "$windsurf_skills_dest" ]]; then
+        log_error "Windsurf skills destination not found: $windsurf_skills_dest"
+        return 1
+    fi
+
+    log_info "Integrating Antigravity skills into Windsurf skill registry..."
+
+    local copied=0
+    local skipped=0
+    local skill_dir
+    for skill_dir in "$antigravity_skills_src"/*; do
+        if [[ ! -d "$skill_dir" ]]; then
+            continue
+        fi
+
+        local skill_name
+        skill_name="$(basename "$skill_dir")"
+        local dest_dir="${windsurf_skills_dest}/${skill_name}"
+
+        if [[ -e "$dest_dir" ]]; then
+            skipped=$((skipped + 1))
+            continue
+        fi
+
+        cp -r "$skill_dir" "$dest_dir"
+        copied=$((copied + 1))
+    done
+
+    # Normalize permissions/ownership for integrated directories
+    find "$windsurf_skills_dest" -type d -exec chmod "$DIR_PERMS" {} \;
+    find "$windsurf_skills_dest" -type f -exec chmod "$FILE_PERMS" {} \;
+    find "$windsurf_skills_dest" -type f -name "*.py" -exec chmod "$HOOK_PERMS" {} \;
+    chown -R "$OWNER" "$windsurf_skills_dest"
+
+    log_info "Antigravity skill integration complete (copied: $copied, skipped existing: $skipped)"
+}
+
+verify_skill_counts() {
+    local antigravity_count
+    local windsurf_repo_count
+    local windsurf_system_count
+    local expected_windsurf_count
+
+    antigravity_count=$(find "${ANTIGRAVITY_DEST}/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)
+    windsurf_repo_count=$(find "${WINDSURF_SRC}/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)
+    windsurf_system_count=$(find "${WINDSURF_DEST}/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)
+    expected_windsurf_count=$((antigravity_count + windsurf_repo_count))
+
+    log_info "Skill counts => antigravity: ${antigravity_count}, windsurf repo-local: ${windsurf_repo_count}, windsurf system: ${windsurf_system_count}"
+
+    if [[ "$windsurf_system_count" -ne "$expected_windsurf_count" ]]; then
+        log_warn "Windsurf skill count mismatch. Expected ${expected_windsurf_count} (antigravity + windsurf repo), got ${windsurf_system_count}"
+        return 1
+    fi
+
+    log_info "Windsurf skill count verified (${windsurf_system_count})"
+}
+
+merge_windsurf_manifest_with_antigravity() {
+    local manifest_path="${WINDSURF_DEST}/skills/MANIFEST.json"
+    local antigravity_skills_dir="${ANTIGRAVITY_DEST}/skills"
+
+    if [[ ! -f "$manifest_path" ]]; then
+        log_error "Windsurf manifest not found: $manifest_path"
+        return 1
+    fi
+
+    if [[ ! -d "$antigravity_skills_dir" ]]; then
+        log_error "Antigravity skills directory not found: $antigravity_skills_dir"
+        return 1
+    fi
+
+    log_info "Merging Windsurf manifest with Antigravity skills..."
+
+    python3 - "$manifest_path" "$antigravity_skills_dir" << 'PY'
+import json
+import sys
+from pathlib import Path
+
+manifest_path = Path(sys.argv[1])
+antigravity_skills_dir = Path(sys.argv[2])
+
+data = json.loads(manifest_path.read_text())
+skills = data.get("skills", [])
+
+by_name = {entry.get("name"): entry for entry in skills if entry.get("name")}
+
+# Normalize existing Windsurf entries to deployed system path
+for name, entry in by_name.items():
+    entry["path"] = f"/etc/windsurf/skills/{name}"
+    entry.setdefault("enabled", True)
+
+
+def extract_description(skill_dir: Path, skill_name: str) -> str:
+    skill_md = skill_dir / "SKILL.md"
+    if not skill_md.exists():
+        return f"Imported Antigravity skill: {skill_name}"
+
+    text = skill_md.read_text(encoding="utf-8", errors="ignore")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+
+    for line in lines:
+        if line.startswith("#"):
+            continue
+        if line.lower().startswith(("purpose:", "**purpose:**")):
+            return line.replace("**", "").replace("Purpose:", "").replace("purpose:", "").strip()
+        return line[:220]
+
+    return f"Imported Antigravity skill: {skill_name}"
+
+
+for skill_dir in sorted([p for p in antigravity_skills_dir.iterdir() if p.is_dir()]):
+    name = skill_dir.name
+    if name in by_name:
+        continue
+
+    by_name[name] = {
+        "name": name,
+        "description": extract_description(skill_dir, name),
+        "path": f"/etc/windsurf/skills/{name}",
+        "enabled": True,
+    }
+
+merged = {
+    "version": data.get("version", "1.0"),
+    "skills": sorted(by_name.values(), key=lambda x: x.get("name", "")),
+}
+
+manifest_path.write_text(json.dumps(merged, indent=2) + "\n")
+print(f"merged_manifest_entries={len(merged['skills'])}")
+PY
+}
+
+verify_windsurf_manifest_paths() {
+    local manifest_path="${WINDSURF_DEST}/skills/MANIFEST.json"
+    if [[ ! -f "$manifest_path" ]]; then
+        log_error "Manifest not found for path verification: $manifest_path"
+        return 1
+    fi
+
+    local bad_paths
+    bad_paths=$(python3 - "$manifest_path" << 'PY'
+import json
+import sys
+from pathlib import Path
+
+manifest_path = Path(sys.argv[1])
+data = json.loads(manifest_path.read_text())
+bad = [entry.get("name", "<unknown>") for entry in data.get("skills", []) if not Path(entry.get("path", "")).exists()]
+print(len(bad))
+if bad:
+    print("\n".join(bad))
+PY
+)
+
+    local bad_count
+    bad_count=$(echo "$bad_paths" | head -n1)
+    if [[ "$bad_count" != "0" ]]; then
+        log_error "Windsurf manifest contains unresolved paths ($bad_count)"
+        echo "$bad_paths" | tail -n +2 | sed 's/^/  - /'
+        return 1
+    fi
+
+    log_info "Windsurf manifest path verification passed"
+}
+
+setup_user_environment() {
+    log_info "Setting up Antigravity user environment..."
+    
+    local TARGET_USER="${SUDO_USER:-$USER}"
+    if [[ "$TARGET_USER" == "root" ]]; then
+        log_warn "Running as root without SUDO_USER. Environment setup will apply to /root."
+    fi
+    
+    local USER_HOME
+    USER_HOME=$(eval echo "~$TARGET_USER")
+    
+    local MEMORY_DEST="${USER_HOME}/.antigravity_memory"
+    local SELF_IMPROVING_DEST="${USER_HOME}/self-improving"
+    local BASHRC="${USER_HOME}/.bashrc"
+    
+    if [[ ! -d "$MEMORY_DEST" ]]; then
+        log_info "Creating global memory directory at $MEMORY_DEST"
+        mkdir -p "$MEMORY_DEST"
+        if [[ -d "${ANTIGRAVITY_SRC}/memory_template" ]]; then
+            cp -r "${ANTIGRAVITY_SRC}/memory_template/"* "$MEMORY_DEST/" 2>/dev/null || true
+        fi
+        chown -R "$TARGET_USER:$TARGET_USER" "$MEMORY_DEST"
+        find "$MEMORY_DEST" -type d -exec chmod 755 {} \;
+        find "$MEMORY_DEST" -type f -exec chmod 644 {} \;
+    fi
+    
+    if [[ ! -d "$SELF_IMPROVING_DEST" ]]; then
+        log_info "Creating self-improving directory at $SELF_IMPROVING_DEST"
+        mkdir -p "$SELF_IMPROVING_DEST"
+        if [[ -d "${ANTIGRAVITY_SRC}/self_improving_template" ]]; then
+            cp -r "${ANTIGRAVITY_SRC}/self_improving_template/"* "$SELF_IMPROVING_DEST/" 2>/dev/null || true
+        fi
+        chown -R "$TARGET_USER:$TARGET_USER" "$SELF_IMPROVING_DEST"
+        find "$SELF_IMPROVING_DEST" -type d -exec chmod 755 {} \;
+        find "$SELF_IMPROVING_DEST" -type f -exec chmod 644 {} \;
+    fi
+    
+    if [[ -f "$BASHRC" ]]; then
+        if ! grep -q "export OBSIDIAN_VAULT=" "$BASHRC"; then
+            echo 'export OBSIDIAN_VAULT=/home/fedux/founder-vault' >> "$BASHRC"
+            log_info "Added OBSIDIAN_VAULT to $BASHRC"
+        fi
+        if ! grep -q "export ANTIGRAVITY_MEMORY_DIR=" "$BASHRC"; then
+            echo 'export ANTIGRAVITY_MEMORY_DIR=~/.antigravity_memory' >> "$BASHRC"
+            log_info "Added ANTIGRAVITY_MEMORY_DIR to $BASHRC"
+        fi
+    fi
+}
+
+install_telegram_service() {
+    log_info "Installing Antigravity Telegram Bot Service..."
+    
+    local SERVICE_SRC="${ANTIGRAVITY_SRC}/antigravity-telegram.service"
+    local SERVICE_DEST="/etc/systemd/system/antigravity-telegram.service"
+    
+    if [[ -f "$SERVICE_SRC" ]]; then
+        cp "$SERVICE_SRC" "$SERVICE_DEST"
+        chmod 644 "$SERVICE_DEST"
+        systemctl daemon-reload
+        # We only enable it, we don't start it immediately to avoid spamming 
+        # failure logs if the token isn't set yet.
+        systemctl enable antigravity-telegram.service
+        log_info "Telegram Bot Service installed and enabled."
+    else
+        log_warn "Telegram Bot Service file not found at $SERVICE_SRC"
+    fi
+}
+
 main() {
     log_info "Starting windsurf deployment..."
     
@@ -115,13 +362,35 @@ main() {
     deploy_directory "$WINDSURF_HOOKS_SRC" "$WINDSURF_HOOKS_DEST1"
     deploy_directory "$WINDSURF_HOOKS_SRC" "$WINDSURF_HOOKS_DEST2"
     
+    # Deploy antigravity-hooks
+    deploy_directory "$ANTIGRAVITY_HOOKS_SRC" "$ANTIGRAVITY_HOOKS_DEST"
+    
     # Deploy windsurf
     deploy_directory "$WINDSURF_SRC" "$WINDSURF_DEST"
+    
+    # Deploy antigravity
+    deploy_directory "$ANTIGRAVITY_SRC" "$ANTIGRAVITY_DEST"
+
+    # Setup user environment templates
+    setup_user_environment
+
+    # Install Telegram Bot Service
+    install_telegram_service
+
+    # Integrate Antigravity skills into Windsurf skill namespace
+    integrate_antigravity_skills_into_windsurf
+
+    # Merge manifest for combined Windsurf + Antigravity skill surface
+    merge_windsurf_manifest_with_antigravity
     
     # Verify deployments
     verify_deployment "$WINDSURF_HOOKS_DEST1"
     verify_deployment "$WINDSURF_HOOKS_DEST2"
     verify_deployment "$WINDSURF_DEST"
+    verify_deployment "$ANTIGRAVITY_HOOKS_DEST"
+    verify_deployment "$ANTIGRAVITY_DEST"
+    verify_skill_counts
+    verify_windsurf_manifest_paths
     
     log_info "Deployment complete!"
     echo ""
@@ -129,6 +398,8 @@ main() {
     echo "  - $WINDSURF_HOOKS_DEST1"
     echo "  - $WINDSURF_HOOKS_DEST2"
     echo "  - $WINDSURF_DEST"
+    echo "  - $ANTIGRAVITY_HOOKS_DEST"
+    echo "  - $ANTIGRAVITY_DEST"
 }
 
 main "$@"

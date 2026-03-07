@@ -1,0 +1,63 @@
+{
+  "_comment": "Antigravity V4 Policy — mirrors ATLAS-GATE plan-linter.js required sections exactly",
+  "semantic_enforcement": true,
+  "maturity_threshold": 4.5,
+  "remediation_required": true,
+  "audit_scope": ["src", "lib", "include"],
+  "plan_requirements": {
+    "required_sections": [
+      "Plan Metadata",
+      "Scope & Constraints",
+      "Phase Definitions",
+      "Path Allowlist",
+      "Verification Gates",
+      "Forbidden Actions",
+      "Rollback / Failure Policy"
+    ],
+    "required_phase_fields": [
+      "Phase ID",
+      "Objective",
+      "Allowed operations",
+      "Forbidden operations",
+      "Required intent artifacts",
+      "Verification commands",
+      "Expected outcomes",
+      "Failure stop conditions"
+    ],
+    "hard_block_patterns": [
+      "always allow",
+      "bypass",
+      "BYPASS",
+      "SIMULATE",
+      "DRY_RUN",
+      "dryrun",
+      "dry-run",
+      "dry_run",
+      "TODO",
+      "FIXME",
+      "XXX",
+      "mock",
+      "Mock",
+      "fake",
+      "Fake",
+      "testData",
+      "test_data",
+      "fakeData",
+      "fake_data",
+      "dummyData",
+      "dummy_data",
+      "dummy"
+    ],
+    "critical_block_patterns": [
+      "stub", "STUB", "DEMO", "placeholder", "temporary",
+      "return false", "return 0", "return 1", "=> false",
+      "SYSTEM", "approved_by", "approvedBy",
+      "if (true)", "if(true)",
+      "@ts-ignore", "@ts-nocheck",
+      "// eslint-disable",
+      "jest.mock", "sinon.stub", "vi.mock",
+      "sample", "Sample", "test_only", "testonly",
+      "noop", "no-op", "hack", "HACK", "temp", "TMP", "tmp"
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+[Unit]
+Description=Antigravity Telegram Bot Service
+After=network.target
+
+[Service]
+Type=simple
+User=fedux
+Environment="PATH=/home/fedux/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin"
+ExecStart=/usr/bin/env python3 /etc/antigravity/telegram_bot.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

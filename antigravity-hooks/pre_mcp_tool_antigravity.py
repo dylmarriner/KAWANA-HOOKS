@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""
+Antigravity Plan Hook — Validates JSON plan structure for ATLAS-GATE compliance.
+Enforces that plans passed to lint_plan and save_plan conform to JSON schema.
+"""
+import json
+import sys
+import re
+from pathlib import Path
+
+def fail(msg):
+    print(f"ANTIGRAVITY_POLICY_VIOLATION: {msg}")
+    sys.exit(1)
+
+def main():
+    try:
+        payload = json.load(sys.stdin)
+    except:
+        sys.exit(0)
+
+    tool_name = payload.get("tool_name", "")
+    args = payload.get("arguments", {})
+
+    if tool_name in ["mcp_atlas-gate-antigravity_save_plan", "mcp_atlas-gate-antigravity_lint_plan"]:
+        content = args.get("content", "")
+        if not content:
+            fail("Plan content is empty or missing.")
+
+        # Parse JSON plan
+        try:
+            plan = json.loads(content)
+        except json.JSONDecodeError as e:
+            fail(f"Plan is not valid JSON: {e}")
+
+        # --- 1. Check required top-level keys ---
+        required_keys = [
+            "atlas_gate_plan_signature",
+            "role",
+            "status",
+            "plan_metadata",
+            "scope_and_constraints",
+            "phase_definitions",
+            "path_allowlist",
+            "verification_gates",
+            "forbidden_actions",
+            "rollback_failure_policy",
+        ]
+        for key in required_keys:
+            if key not in plan:
+                fail(f"Plan missing required key: '{key}'")
+
+        # --- 2. Validate role is ANTIGRAVITY ---
+        if plan.get("role") != "ANTIGRAVITY":
+            fail(f"Plan 'role' must be 'ANTIGRAVITY', got '{plan.get('role')}'")
+
+        # --- 3. Validate status is APPROVED ---
+        if plan.get("status") != "APPROVED":
+            fail(f"Plan 'status' must be 'APPROVED', got '{plan.get('status')}'")
+
+        # --- 4. Validate plan_metadata ---
+        metadata = plan.get("plan_metadata", {})
+        required_metadata = ["plan_id", "version", "author", "timestamp", "governance"]
+        for key in required_metadata:
+            if key not in metadata:
+                fail(f"plan_metadata missing required key: '{key}'")
+
+        # --- 5. Validate scope_and_constraints ---
+        scope = plan.get("scope_and_constraints", {})
+        if "objective" not in scope:
+            fail("scope_and_constraints missing 'objective'")
+        if "affected_files" not in scope:
+            fail("scope_and_constraints missing 'affected_files'")
+        if "constraints" not in scope:
+            fail("scope_and_constraints missing 'constraints'")
+
+        # --- 6. Validate phase_definitions ---
+        phases = plan.get("phase_definitions", [])
+        if not phases or not isinstance(phases, list):
+            fail("phase_definitions must be a non-empty array")
+
+        required_phase_fields = [
+            "phase_id",
+            "objective",
+            "allowed_operations",
+            "forbidden_operations",
+            "required_intent_artifacts",
+            "verification_commands",
+            "expected_outcomes",
+            "failure_stop_conditions",
+        ]
+        for i, phase in enumerate(phases):
+            for field in required_phase_fields:
+                if field not in phase:
+                    fail(f"Phase {i} missing required field: '{field}'")
+
+        # --- 7. Validate path_allowlist ---
+        allowlist = plan.get("path_allowlist", [])
+        if not isinstance(allowlist, list) or not allowlist:
+            fail("path_allowlist must be a non-empty array")
+
+        # --- 8. Check for forbidden patterns (stubs, TODO, FIXME, etc.) ---
+        stub_patterns = ["TODO", "FIXME", "XXX", "HACK", "stub", "mock", "placeholder", "TBD", "WIP"]
+        content_str = json.dumps(plan, indent=2)
+        for pattern in stub_patterns:
+            if re.search(r'\b' + re.escape(pattern) + r'\b', content_str, re.IGNORECASE):
+                fail(f"Plan contains forbidden pattern '{pattern}' — plans must be concrete, not stubs")
+
+        # --- 9. Check for ambiguous language ---
+        ambiguous_patterns = ["may", "should", "if possible", "optional", "try to", "attempt to"]
+        for pattern in ambiguous_patterns:
+            if re.search(r'\b' + re.escape(pattern) + r'\b', content_str, re.IGNORECASE):
+                fail(f"Plan contains ambiguous language '{pattern}' — plans must be deterministic")
+
+    print(json.dumps({"allow": True}))
+    sys.exit(0)
+
+if __name__ == "__main__":
+    main()

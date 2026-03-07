@@ -1,0 +1,42 @@
+On branch main
+Your branch and 'origin/main' have diverged,
+and have 1 and 1 different commits each, respectively.
+  (use "git pull" if you want to integrate the remote branch with yours)
+
+Changes not staged for commit:
+  (use "git add <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   deploy.sh
+	modified:   windsurf/skills/MANIFEST.json
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	.learnings/
+	antigravity-hooks/
+	antigravity/
+	git_status.txt
+	git_status_2.txt
+	windsurf-hooks/__pycache__/post_refusal_audit.cpython-314.pyc
+	windsurf-hooks/__pycache__/post_session_entropy_check.cpython-314.pyc
+	windsurf-hooks/__pycache__/post_write_observability.cpython-314.pyc
+	windsurf-hooks/__pycache__/post_write_semantic_diff.cpython-314.pyc
+	windsurf-hooks/__pycache__/post_write_verify.cpython-314.pyc
+	windsurf-hooks/__pycache__/pre_filesystem_write.cpython-314.pyc
+	windsurf-hooks/__pycache__/pre_intent_classification.cpython-314.pyc
+	windsurf-hooks/__pycache__/pre_mcp_tool_use_allowlist.cpython-314.pyc
+	windsurf-hooks/__pycache__/pre_plan_resolution.cpython-314.pyc
+	windsurf-hooks/__pycache__/pre_run_command_blocklist.cpython-314.pyc
+	windsurf-hooks/__pycache__/pre_user_prompt_gate.cpython-314.pyc
+	windsurf-hooks/__pycache__/pre_write_code_policy.cpython-314.pyc
+	windsurf-hooks/__pycache__/pre_write_diff_quality.cpython-314.pyc
+
+no changes added to commit (use "git add" and/or "git commit -a")
+origin	https://github.com/dylanmarriner/windsurf-hooker.git (fetch)
+origin	https://github.com/dylanmarriner/windsurf-hooker.git (push)
+* main
+72190a0 docs: Update documentation for V5 JSON Plan Migration and 15-language enforcement
+3076801 Add executor control and operator discipline features
+c3fceb7 feat: Enhance code policy enforcement with comprehensive multi-language checks and new enforcement hooks and documentation.
+ea96b3e update
+14d742d allow all terminal commands
+DONE
