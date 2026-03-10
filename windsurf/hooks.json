@@ -68,7 +68,7 @@
     ],
     "pre_write_enforcer": [
       {
-        "command": "python3 windsurf-hooks/pre_write_enforcer.py",
+        "command": "python3 /usr/local/share/windsurf-hooks/pre_write_enforcer.py",
         "show_output": true,
         "phase": "deterministic_enforcement"
       }
@@ -168,5 +168,5 @@
         "phase": "reasoning_artifact_detection"
       }
     ]
-    }
-    }
+  }
+}
