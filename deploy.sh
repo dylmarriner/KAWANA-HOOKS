@@ -334,24 +334,7 @@ setup_user_environment() {
     fi
 }
 
-install_telegram_service() {
-    log_info "Installing Antigravity Telegram Bot Service..."
-    
-    local SERVICE_SRC="${ANTIGRAVITY_SRC}/antigravity-telegram.service"
-    local SERVICE_DEST="/etc/systemd/system/antigravity-telegram.service"
-    
-    if [[ -f "$SERVICE_SRC" ]]; then
-        cp "$SERVICE_SRC" "$SERVICE_DEST"
-        chmod 644 "$SERVICE_DEST"
-        systemctl daemon-reload
-        # We only enable it, we don't start it immediately to avoid spamming 
-        # failure logs if the token isn't set yet.
-        systemctl enable antigravity-telegram.service
-        log_info "Telegram Bot Service installed and enabled."
-    else
-        log_warn "Telegram Bot Service file not found at $SERVICE_SRC"
-    fi
-}
+
 
 main() {
     log_info "Starting windsurf deployment..."
@@ -374,8 +357,6 @@ main() {
     # Setup user environment templates
     setup_user_environment
 
-    # Install Telegram Bot Service
-    install_telegram_service
 
     # Integrate Antigravity skills into Windsurf skill namespace
     integrate_antigravity_skills_into_windsurf
