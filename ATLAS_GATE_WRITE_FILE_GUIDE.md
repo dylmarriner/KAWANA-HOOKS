@@ -2,7 +2,7 @@
 
 ## Overview
 
-With the enforcement system locked down, **all file writes must use `atlas_gate.write` tool** (Windsurf terminology: `write_file`).
+With the enforcement system aligned to ATLAS-GATE-MCP, **all governed file writes must use the canonical `write_file` MCP tool**.
 
 This is the **ONLY authorized method** to modify files in protected directories:
 - `/etc/windsurf/`
@@ -15,9 +15,7 @@ This is the **ONLY authorized method** to modify files in protected directories:
 
 ### Tool Name
 ```
-atlas_gate.write
-mcp_atlas-gate-mcp_write_file  (MCP equivalent)
-write_file                      (Windsurf shorthand)
+write_file
 ```
 
 ### Required Parameters
@@ -25,19 +23,21 @@ write_file                      (Windsurf shorthand)
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `path` | string | YES | Full path to file to write |
-| `content` | string | YES | File content to write |
-| `mode` | string | NO | File permissions (e.g., "0644", "0755") |
-| `encoding` | string | NO | Encoding (default: "utf-8") |
+| `content` | string | Conditionally | File content to write |
+| `patch` | string | Conditionally | Unified patch instead of full content |
+| `plan` | string | YES | Approved ATLAS-GATE plan signature |
+| `role` | string | NO | EXECUTABLE \| BOUNDARY \| INFRASTRUCTURE \| VERIFICATION |
+| `intent` | string | NO | Concrete write intent |
 
 ### Example Usage
 
 ```json
 {
-  "tool_name": "atlas_gate.write",
-  "path": "/etc/windsurf/policy/policy.json",
+  "path": "src/example.js",
   "content": "{...json content...}",
-  "mode": "0644",
-  "encoding": "utf-8"
+  "plan": "<atlas_gate_plan_signature>",
+  "role": "EXECUTABLE",
+  "intent": "Update implementation to satisfy approved plan"
 }
 ```
 
@@ -48,11 +48,13 @@ write_file                      (Windsurf shorthand)
 ### In Windsurf Code
 
 ```python
-# Using atlas_gate.write
-response = atlas_gate.write(
-    path="/etc/windsurf/policy/policy.json",
-    content=policy_json_string,
-    mode="0644"
+# Using canonical write_file
+response = write_file(
+    path="src/example.js",
+    content=file_content,
+    plan="<atlas_gate_plan_signature>",
+    role="EXECUTABLE",
+    intent="Implement approved phase change"
 )
 ```
 
@@ -61,14 +63,15 @@ response = atlas_gate.write(
 ```markdown
 ## Step: Update Enforcement Policy
 
-Write updated policy using atlas_gate.write:
+Write updated file using write_file:
 
 ```json
 {
-  "tool_name": "atlas_gate.write",
-  "path": "/etc/windsurf/policy/policy.json",
-  "content": {...},
-  "mode": "0644"
+  "path": "src/example.js",
+  "content": "...",
+  "plan": "<atlas_gate_plan_signature>",
+  "role": "EXECUTABLE",
+  "intent": "Implement approved change"
 }
 ```
 ```

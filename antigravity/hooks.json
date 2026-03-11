@@ -1,4 +1,6 @@
 {
+  "plan_template": "PLAN_SCAFFOLD.json",
+  "plan_template_description": "All plans MUST conform to this structure with exactly 10 top-level keys and 8 required fields per phase",
   "hooks": {
     "pre_mcp_tool_use": [
       {

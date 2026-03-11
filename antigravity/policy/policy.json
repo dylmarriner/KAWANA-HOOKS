@@ -1,10 +1,24 @@
 {
   "_comment": "Antigravity V4 Policy — mirrors ATLAS-GATE plan-linter.js required sections exactly",
+  "plan_template": "PLAN_SCAFFOLD.json",
+  "plan_template_description": "Template defining structure for all MCP plans (10 required top-level keys, 8 fields per phase)",
   "semantic_enforcement": true,
   "maturity_threshold": 4.5,
   "remediation_required": true,
   "audit_scope": ["src", "lib", "include"],
   "plan_requirements": {
+    "required_top_level_keys": [
+      "atlas_gate_plan_signature",
+      "role",
+      "status",
+      "plan_metadata",
+      "scope_and_constraints",
+      "phase_definitions",
+      "path_allowlist",
+      "verification_gates",
+      "forbidden_actions",
+      "rollback_failure_policy"
+    ],
     "required_sections": [
       "Plan Metadata",
       "Scope & Constraints",
@@ -49,15 +63,39 @@
       "dummy"
     ],
     "critical_block_patterns": [
-      "stub", "STUB", "DEMO", "placeholder", "temporary",
-      "return false", "return 0", "return 1", "=> false",
-      "SYSTEM", "approved_by", "approvedBy",
-      "if (true)", "if(true)",
-      "@ts-ignore", "@ts-nocheck",
-      "// eslint-disable",
-      "jest.mock", "sinon.stub", "vi.mock",
-      "sample", "Sample", "test_only", "testonly",
-      "noop", "no-op", "hack", "HACK", "temp", "TMP", "tmp"
-    ]
-  }
-}
+       "stub", "STUB", "DEMO", "placeholder", "temporary",
+       "return false", "return 0", "return 1", "=> false",
+       "SYSTEM", "approved_by", "approvedBy",
+       "if (true)", "if(true)",
+       "@ts-ignore", "@ts-nocheck",
+       "// eslint-disable",
+       "jest.mock", "sinon.stub", "vi.mock",
+       "sample", "Sample", "test_only", "testonly",
+       "noop", "no-op", "hack", "HACK", "temp", "TMP", "tmp"
+     ]
+     },
+     "plan_signature_requirements": {
+     "algorithm": "ECDSA P-256",
+     "implementation": "Cosign/Sigstore",
+     "must_be_signed": true,
+     "storage": "docs/plans/<signature>.json (immutable)",
+     "immutable_after_save": true
+     },
+     "intent_artifact_requirements": {
+     "required_for_windsurf_writes": true,
+     "required_sections": [
+      "Purpose",
+      "Authority",
+      "Inputs",
+      "Outputs",
+      "Invariants",
+      "Failure Modes",
+      "Debug Signals",
+      "Out-of-Scope"
+     ],
+     "authority_must_include": [
+      "Plan Signature",
+      "Phase ID"
+     ]
+     }
+     }

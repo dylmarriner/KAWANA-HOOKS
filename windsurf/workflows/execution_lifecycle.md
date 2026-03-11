@@ -12,10 +12,27 @@ The canonical workflow Windsurf must follow. No branching except as explicitly d
 - Verify workspace exists
 
 ### 2. FOR EACH PLAN STEP
+
+#### 2a. CREATE INTENT ARTIFACT (required for write_file)
+If step is write_file:
+- Create `<target_path>.intent.md` BEFORE calling write_file
+- Include 9 sections:
+  1. **Purpose** - Plain English explanation (min 30 chars, no code symbols)
+  2. **Authority** - "Plan Signature: <sig>\nPhase ID: <phase_id>"
+  3. **Inputs** - What this operation depends on
+  4. **Outputs** - What files/state are created/modified
+  5. **Invariants** - Rules that must hold (e.g., "Coverage > 80%")
+  6. **Failure Modes** - How this can fail
+  7. **Debug Signals** - Observable markers for debugging
+  8. **Out-of-Scope** - Explicit boundaries
+
+#### 2b. INVOKE TOOL WITH AUTHORIZATION
 ```
 loop:
   - Validate step schema
   - Verify plan hash unchanged
+  - For write_file: verify intent artifact exists and validates
+  - For write_file: pass plan_signature and phase_id to tool
   - Invoke tool with exact arguments
   - Capture response
   - Append to audit trail

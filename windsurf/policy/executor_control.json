@@ -13,13 +13,13 @@
       },
       "ACTIVE": {
         "allowed_tools": [
-          "list_plans", "read_plan", "read_prompt", "read_file",
-          "write_file", "read_audit_log", "replay_execution",
-          "verify_workspace_integrity", "generate_attestation_bundle",
-          "verify_attestation_bundle", "export_attestation_bundle",
-          "lint_plan", "bootstrap_create_foundation_plan", "end_session"
+          "list_plans", "read_file", "write_file", "read_audit_log",
+          "replay_execution", "verify_workspace_integrity",
+          "generate_attestation_bundle", "verify_attestation_bundle",
+          "export_attestation_bundle", "generate_remediation_proposals",
+          "list_proposals", "commit_phase"
         ],
-        "description": "Session active. Execution tools available."
+        "description": "Session active. Canonical ATLAS-GATE-MCP Windsurf/shared tools available."
       },
       "CLOSED": {
         "allowed_tools": [],
@@ -28,7 +28,6 @@
     },
     "transitions": {
       "INIT->ACTIVE": "begin_session",
-      "ACTIVE->CLOSED": "end_session",
       "default": "REJECT"
     }
   },
@@ -89,8 +88,7 @@
     "description": "write_file is the only mutation surface. Strictly enforced.",
     "required_fields": [
       "path",
-      "content",
-      "plan_hash",
+      "plan",
       "intent"
     ],
     "validation_rules": [
@@ -107,8 +105,8 @@
         "action": "REJECT_IF_OUTSIDE_WORKSPACE"
       },
       {
-        "rule": "plan_hash must match session hash",
-        "action": "REJECT_IF_MISMATCH"
+        "rule": "plan must be the ATLAS-GATE plan signature authorizing the write",
+        "action": "VERIFY_PLAN_SIGNATURE_AUTHORITY"
       },
       {
         "rule": "intent must be non-empty",
@@ -199,7 +197,7 @@
     "rules": [
       {
         "rule": "Session ID generation must be deterministic",
-        "algorithm": "SHA256(plan_hash + timestamp_epoch)"
+        "algorithm": "Delegated to ATLAS-GATE-MCP session implementation"
       },
       {
         "rule": "RPC call IDs must be deterministic",
@@ -221,6 +219,7 @@
     "enforcement": "mandatory",
     "capture_at_each_step": [
       "plan_hash",
+      "plan_signature",
       "step_index",
       "tool_name",
       "arguments (sanitized)",

@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """
-Antigravity Plan Hook — Validates JSON plan structure for ATLAS-GATE compliance.
-Enforces that plans passed to lint_plan and save_plan conform to JSON schema.
+Antigravity Plan Hook — validates ATLAS-GATE-MCP planning tool payloads.
+
+This hook mirrors the current ATLAS-GATE-MCP ANTIGRAVITY tool contract:
+- canonical tool names are bare MCP names (`lint_plan`, `save_plan`)
+- plan artifacts are strict JSON
+- schema follows the live ATLAS-GATE JSON planning contract
 """
 import json
 import sys
@@ -18,13 +22,31 @@ def main():
     except:
         sys.exit(0)
 
-    tool_name = payload.get("tool_name", "")
-    args = payload.get("arguments", {})
+    tool_name = (
+        payload.get("tool_name")
+        or payload.get("name")
+        or payload.get("tool", {}).get("name", "")
+        or payload.get("params", {}).get("name", "")
+        or ""
+    )
+    args = (
+        payload.get("arguments")
+        or payload.get("parameters")
+        or payload.get("params", {}).get("arguments")
+        or {}
+    )
 
-    if tool_name in ["mcp_atlas-gate-antigravity_save_plan", "mcp_atlas-gate-antigravity_lint_plan"]:
+    if tool_name in ["save_plan", "lint_plan"]:
         content = args.get("content", "")
-        if not content:
+        if tool_name == "save_plan" and not content:
             fail("Plan content is empty or missing.")
+
+        if tool_name == "lint_plan" and not any(k in args for k in ["content", "path", "signature"]):
+            fail("lint_plan requires one of: content, path, or signature.")
+
+        if not content:
+            print(json.dumps({"allow": True}))
+            sys.exit(0)
 
         # Parse JSON plan
         try:

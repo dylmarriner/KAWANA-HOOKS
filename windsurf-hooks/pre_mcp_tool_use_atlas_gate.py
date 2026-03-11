@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
 """
-pre_mcp_tool_use_atlas_gate: ATLAS-GATE Primary Gate for MCP tool usage.
+pre_mcp_tool_use_atlas_gate: ATLAS-GATE MCP primary gate for tool usage.
 
-Enforces that all MCP tool calls must route through the ATLAS-GATE MCP server.
-No fallback paths, no silent success. Strict validation of tool names and parameters.
+Validates Windsurf MCP tool invocations against the current ATLAS-GATE-MCP
+contract. This hook intentionally mirrors the live MCP tool surface exposed by
+ATLAS-GATE-MCP rather than older wrapper namespaces such as `atlas_gate.*`.
 
-Security Model:
-  - ATLAS-GATE is the only trusted execution boundary
-  - All tool invocations validated against strict schema
-  - Unknown tools rejected immediately
-  - Parameters validated for dangerous patterns
-  
-Allowed operations:
-  - atlas_gate.read: Read files with path validation
-  - atlas_gate.write: Write files with path validation
-  - atlas_gate.exec: Execute commands with safety checks
-  - atlas_gate.stat: Get file metadata safely
+Accepted canonical tools are the bare MCP tool names registered by the server,
+for example: begin_session, read_file, write_file, list_plans, lint_plan,
+save_plan, read_audit_log, verify_workspace_integrity, replay_execution,
+generate_attestation_bundle, verify_attestation_bundle,
+export_attestation_bundle, generate_remediation_proposals, list_proposals,
+generate_maturity_report, recovery_initiate, recovery_confirm,
+recovery_status, commit_phase.
 """
 
 import json
@@ -33,6 +30,52 @@ def resolve_policy_path() -> Path:
 
 
 POLICY_PATH = resolve_policy_path()
+
+ATLAS_GATE_CANONICAL_TOOLS = {
+    "begin_session",
+    "read_file",
+    "write_file",
+    "lint_plan",
+    "save_plan",
+    "list_plans",
+    "read_audit_log",
+    "verify_workspace_integrity",
+    "replay_execution",
+    "generate_attestation_bundle",
+    "verify_attestation_bundle",
+    "export_attestation_bundle",
+    "generate_remediation_proposals",
+    "list_proposals",
+    "generate_maturity_report",
+    "recovery_initiate",
+    "recovery_confirm",
+    "recovery_status",
+    "commit_phase",
+}
+
+
+def extract_tool_name(payload: Dict[str, Any]) -> str:
+    """Accept common hook payload shapes and extract MCP tool name."""
+    return (
+        payload.get("tool_name")
+        or payload.get("name")
+        or payload.get("tool", {}).get("name", "")
+        or payload.get("params", {}).get("name", "")
+        or payload.get("tool_info", {}).get("tool_name", "")
+        or ""
+    )
+
+
+def extract_tool_args(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Accept common hook payload shapes and extract tool arguments."""
+    args = (
+        payload.get("arguments")
+        or payload.get("parameters")
+        or payload.get("params", {}).get("arguments")
+        or payload.get("tool_info", {}).get("arguments")
+        or {}
+    )
+    return args if isinstance(args, dict) else {}
 
 
 def load_policy() -> Dict[str, Any]:
@@ -79,8 +122,8 @@ def check_escape_patterns(code: str, escape_patterns: List[str]) -> Tuple[bool, 
     return False, ""
 
 
-def validate_atlas_gate_read(params: Dict[str, Any], policy: Dict[str, Any]) -> Tuple[bool, str]:
-    """Validate atlas_gate.read operation."""
+def validate_read_file(params: Dict[str, Any], policy: Dict[str, Any]) -> Tuple[bool, str]:
+    """Validate read_file operation."""
     if "path" not in params:
         return False, "Missing required field: path"
     
@@ -101,8 +144,8 @@ def validate_atlas_gate_read(params: Dict[str, Any], policy: Dict[str, Any]) -> 
     return True, ""
 
 
-def validate_atlas_gate_write(params: Dict[str, Any], policy: Dict[str, Any]) -> Tuple[bool, str]:
-    """Validate atlas_gate.write operation."""
+def validate_write_file(params: Dict[str, Any], policy: Dict[str, Any]) -> Tuple[bool, str]:
+    """Validate write_file operation."""
     required = ["path", "content"]
     for field in required:
         if field not in params:
@@ -135,40 +178,18 @@ def validate_atlas_gate_write(params: Dict[str, Any], policy: Dict[str, Any]) ->
     return True, ""
 
 
-def validate_atlas_gate_exec(params: Dict[str, Any], policy: Dict[str, Any]) -> Tuple[bool, str]:
-    """Validate atlas_gate.exec operation."""
-    if "command" not in params:
-        return False, "Missing required field: command"
-    
-    command = params.get("command", "")
-    if not isinstance(command, str) or not command:
-        return False, "command must be non-empty string"
-    
-    atlas_config = policy.get("atlas_gate", {})
-    escape_patterns = atlas_config.get("escape_patterns", [])
-    
-    has_escape, pattern = check_escape_patterns(command, escape_patterns)
-    if has_escape:
-        return False, f"Command injection pattern detected: {pattern}"
-    
+def validate_begin_session(params: Dict[str, Any]) -> Tuple[bool, str]:
+    workspace_root = params.get("workspace_root", "")
+    if not isinstance(workspace_root, str) or not workspace_root.startswith("/"):
+        return False, "workspace_root must be an absolute path"
     return True, ""
 
 
-def validate_atlas_gate_stat(params: Dict[str, Any], policy: Dict[str, Any]) -> Tuple[bool, str]:
-    """Validate atlas_gate.stat operation."""
-    if "path" not in params:
-        return False, "Missing required field: path"
-    
-    path = params.get("path", "")
-    if not isinstance(path, str) or not path:
-        return False, "path must be non-empty string"
-    
-    atlas_config = policy.get("atlas_gate", {})
-    forbidden_paths = atlas_config.get("forbidden_paths", {})
-    
-    if check_forbidden_paths(path, forbidden_paths):
-        return False, f"Path forbidden: {path}"
-    
+def validate_plan_content(tool_name: str, params: Dict[str, Any]) -> Tuple[bool, str]:
+    if tool_name == "save_plan":
+        content = params.get("content")
+        if not isinstance(content, str) or not content.strip():
+            return False, "save_plan requires non-empty JSON plan content"
     return True, ""
 
 
@@ -187,8 +208,8 @@ def main():
     if not atlas_config.get("enabled", False):
         sys.exit(0)
     
-    tool_name = payload.get("tool_name", "")
-    tool_params = payload.get("parameters", {})
+    tool_name = extract_tool_name(payload)
+    tool_params = extract_tool_args(payload)
     
     if not tool_name:
         block("Tool name not provided")
@@ -200,33 +221,30 @@ def main():
         if tool_name in ["write_file", "read_file", "write_code", "read_code"]:
             sys.exit(0)
     
-    if tool_name.startswith("atlas_gate."):
-        operation = tool_name
-        
-        if operation == "atlas_gate.read":
-            allowed, msg = validate_atlas_gate_read(tool_params, policy)
-            if not allowed:
-                block(f"atlas_gate.read validation failed: {msg}")
-        
-        elif operation == "atlas_gate.write":
-            allowed, msg = validate_atlas_gate_write(tool_params, policy)
-            if not allowed:
-                block(f"atlas_gate.write validation failed: {msg}")
-        
-        elif operation == "atlas_gate.exec":
-            allowed, msg = validate_atlas_gate_exec(tool_params, policy)
-            if not allowed:
-                block(f"atlas_gate.exec validation failed: {msg}")
-        
-        elif operation == "atlas_gate.stat":
-            allowed, msg = validate_atlas_gate_stat(tool_params, policy)
-            if not allowed:
-                block(f"atlas_gate.stat validation failed: {msg}")
-        
-        else:
-            block(f"Unknown ATLAS-GATE operation: {operation}")
-        
-        sys.exit(0)
+    if tool_name not in ATLAS_GATE_CANONICAL_TOOLS:
+        block(
+            f"Tool '{tool_name}' is not part of the current ATLAS-GATE-MCP contract",
+            ["Use canonical bare MCP tool names exposed by ATLAS-GATE-MCP."],
+        )
+
+    if tool_name == "begin_session":
+        allowed, msg = validate_begin_session(tool_params)
+        if not allowed:
+            block(f"begin_session validation failed: {msg}")
+    elif tool_name == "read_file":
+        allowed, msg = validate_read_file(tool_params, policy)
+        if not allowed:
+            block(f"read_file validation failed: {msg}")
+    elif tool_name == "write_file":
+        allowed, msg = validate_write_file(tool_params, policy)
+        if not allowed:
+            block(f"write_file validation failed: {msg}")
+    elif tool_name in {"save_plan", "lint_plan"}:
+        allowed, msg = validate_plan_content(tool_name, tool_params)
+        if not allowed:
+            block(f"{tool_name} validation failed: {msg}")
+
+    sys.exit(0)
 
 
 if __name__ == "__main__":

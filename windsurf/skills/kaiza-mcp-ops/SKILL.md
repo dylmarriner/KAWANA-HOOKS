@@ -1,73 +1,64 @@
 ---
 name: kaiza-mcp-ops
-description: Operate Windsurf Cascade in Kaiza-first mode with plan selection, provenance tracking, and audit trails. Invoke as @kaiza-mcp-ops.
+description: Operate Windsurf against ATLAS-GATE-MCP with plan selection, signature-based authority, and audit trails. Invoke as @kaiza-mcp-ops.
 ---
 
-# Skill: Kaiza MCP Operations
+# Skill: ATLAS-GATE MCP Operations
 
 ## Purpose
-Ensure all code modifications are made within approved plans, tracked via Kaiza MCP, and auditable via KAIZA-AUDIT blocks.
+Ensure all code modifications are made within approved ATLAS-GATE plans, executed through ATLAS-GATE-MCP tools, and auditable.
 
 ## When to Use This Skill
 - Starting any coding task (feature, bug fix, refactoring, release)
-- When Kaiza MCP is available in the environment
+- When ATLAS-GATE-MCP is available in the environment
 - Before reading or writing files
 
 ## Steps
 
-### 1) Kaiza preflight
-- Call Kaiza `read_prompt` to load `WINDSURF_CANONICAL` (authoritative config)
-- Call Kaiza `list_plans` to see approved plans for this workspace
-- Select a plan that matches the scope of your task
+### 1) ATLAS-GATE preflight
+- Call `begin_session` first with the absolute workspace root
+- Call `list_plans` to see approved plans for this workspace
+- Select the plan signature that matches the scope of your task
 
 If no matching plan exists:
-- Stop and propose a plan
-- Do not proceed until the plan is approved
+- Stop and ask ANTIGRAVITY to produce and approve a plan via `lint_plan` / `save_plan`
+- Do not proceed until the signed plan exists
 
 ### 2) Understand plan boundaries
 Each plan has:
-- **scope**: What files/modules it covers
-- **authority**: Which rules govern it
-- **risk level**: How much change is permitted
-- **verification**: What checks must pass
+- **scope_and_constraints**: What files/modules it covers and what constraints apply
+- **path_allowlist**: Which paths may be changed
+- **phase_definitions**: Which operations are allowed and what must be verified
+- **verification_gates**: What checks must pass
 
-Example plan:
+Example ATLAS-GATE plan fields:
 ```
-Plan: "implement-feature-x"
-Scope: src/features/x, tests/features/x, docs/features/x
-Authority: AGENTS.md, GLOBAL_RULES.md, @no-placeholders-production-code
-Risk: moderate (new code, within isolated feature)
-Verification: all tests pass, lint clean, coverage >80%
+plan_metadata.plan_id: "IMPLEMENT_FEATURE_X"
+atlas_gate_plan_signature: "<signed plan signature>"
+path_allowlist: ["src/features/x", "tests/features/x", "docs/features/x"]
+verification_gates: ["npm test", "npm run lint"]
 ```
 
-### 3) Read files using Kaiza
-Use Kaiza `read_file` for all reads (not standard file operations).
+### 3) Read files using ATLAS-GATE
+Use ATLAS-GATE `read_file` for reads.
 This ensures:
 - Reads are tracked for audit
 - Permissions are checked against the plan
 - Context is loaded into the MCP session
 
 ### 4) Write files with provenance metadata
-For every file write using Kaiza `write_file`, include:
-- **plan**: Name of the approved plan (e.g., "implement-feature-x")
+For every file write using ATLAS-GATE `write_file`, include:
+- **plan**: The approved plan signature
 - **role**: executable | boundary | library | infra | test | docs
-- **purpose**: What does this file exist to do?
-- **usedBy**: What imports/invokes it?
-- **connectedVia**: How it integrates (routes, DI, CLI, job scheduler)
-- **executedVia**: How it runs (node, python, docker, CI)
-- **failureModes**: Known failure patterns
-- **authority**: Which rules govern this file
+- **intent**: Summary of the write intent
 
-Example write metadata:
+Optional metadata may still include purpose/usedBy/connectedVia/executedVia/failureModes/authority when your integration consumes them.
+
+Example write invocation metadata:
 ```
-plan: "implement-feature-x"
+plan: "<atlas_gate_plan_signature>"
 role: "boundary"
-purpose: "HTTP handler for feature X endpoints"
-usedBy: "app.js (main router), tests/features/x.test.js"
-connectedVia: "Express route registration in /features route group"
-executedVia: "Node.js, runs on every HTTP request"
-failureModes: "Invalid input → 400, Database down → 500, Timeout → 504"
-authority: "AGENTS.md (route patterns), @secure-by-default (input validation)"
+intent: "Implement HTTP handler for feature X endpoints"
 ```
 
 ### 5) Run verification gates after every change
@@ -81,12 +72,12 @@ python scripts/ci/forbidden_markers_scan.py --root .
 
 If any gate fails, stop and fix before continuing.
 
-### 6) Produce KAIZA-AUDIT block
-After all changes are complete, produce a machine-checkable audit block:
+### 6) Produce an audit summary
+After all changes are complete, produce a machine-checkable audit summary:
 
 ```
-KAIZA-AUDIT
-Plan: implement-feature-x
+ATLAS-GATE-AUDIT
+Plan Signature: <atlas_gate_plan_signature>
 Scope: src/features/x/handler.js, src/features/x/model.js, tests/features/x.test.js
 Intent: Add HTTP API for feature X with structured logging and input validation
 Key Decisions:
@@ -102,37 +93,35 @@ Verification:
 Results: All gates pass. Code is ready for review.
 Risk Notes: Feature X depends on external service Y; timeouts configured to 5s
 Rollback: Revert commits or feature-flag can disable feature X via ENV var
-KAIZA-AUDIT-END
+ATLAS-GATE-AUDIT-END
 ```
 
-### 7) Embed KAIZA-AUDIT in PR description
+### 7) Embed ATLAS-GATE-AUDIT in PR description
 If using GitHub/GitLab:
-- Paste the KAIZA-AUDIT block into the PR description
+- Paste the ATLAS-GATE-AUDIT block into the PR description
 - CI will validate it has all required fields
 - Reviewers use it to understand the scope and safety checks
 
 ## Quality Checklist
 
-- [ ] Approved plan selected (or proposed)
-- [ ] All reads use Kaiza `read_file`
-- [ ] All writes use Kaiza `write_file` with provenance metadata
+- [ ] Approved ATLAS-GATE plan signature selected (or requested via ANTIGRAVITY)
+- [ ] `begin_session` called first
+- [ ] All reads use ATLAS-GATE `read_file`
+- [ ] All writes use ATLAS-GATE `write_file` with plan signature + intent
 - [ ] All verification gates pass after each change
-- [ ] KAIZA-AUDIT block is produced with all required fields
+- [ ] ATLAS-GATE-AUDIT block is produced with all required fields
 - [ ] Plan scope is respected (no out-of-scope changes)
 - [ ] Risk level is appropriate for the change
-- [ ] Authority rules are referenced in KAIZA-AUDIT
+- [ ] Authority rules are referenced in ATLAS-GATE-AUDIT
 
 ## Verification Commands
 
 ```bash
-# Check that Kaiza tools are available
-which kaiza || echo "Kaiza not available"
+# Check that plans can be listed through ATLAS-GATE-MCP
+# (invoke via your MCP client/runtime)
 
-# Check that plans can be listed
-kaiza list_plans
-
-# Verify KAIZA-AUDIT format (locally)
-grep -A 8 "^KAIZA-AUDIT$" PR_DESCRIPTION.md | grep -E "Plan:|Scope:|Intent:|Key Decisions:|Verification:|Results:|Risk Notes:|Rollback:"
+# Verify ATLAS-GATE-AUDIT format (locally)
+grep -A 8 "^ATLAS-GATE-AUDIT$" PR_DESCRIPTION.md | grep -E "Plan Signature:|Scope:|Intent:|Key Decisions:|Verification:|Results:|Risk Notes:|Rollback:"
 ```
 
 ## How to Recover if Plan Boundary is Breached
@@ -148,10 +137,10 @@ If a verification gate fails:
 2. Re-run the gate
 3. Continue only after gate passes
 
-## KAIZA-AUDIT Compliance
+## ATLAS-GATE Audit Compliance
 
-Every task using this skill must produce a KAIZA-AUDIT block with:
-- **Plan**: Approved plan name
+Every task using this skill must produce an ATLAS-GATE-AUDIT block with:
+- **Plan Signature**: Approved plan signature
 - **Scope**: Files/modules touched
 - **Intent**: What outcome is delivered
 - **Key Decisions**: Why these choices

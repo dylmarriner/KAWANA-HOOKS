@@ -1,0 +1,95 @@
+{
+  "atlas_gate_plan_signature": "",
+  "role": "ANTIGRAVITY",
+  "status": "APPROVED",
+  "plan_metadata": {
+    "plan_id": "PLAN_ID",
+    "version": "1.0.0",
+    "author": "ANTIGRAVITY",
+    "timestamp": "2026-03-11T00:00:00Z",
+    "governance": "ATLAS-GATE-v2"
+  },
+  "scope_and_constraints": {
+    "objective": "Plain English objective describing what this plan does (min 30 chars, no code symbols, no ambiguous language like 'may', 'should', 'optional')",
+    "affected_files": [
+      "path/to/file1: Brief description of what changes",
+      "path/to/file2: Brief description of what changes"
+    ],
+    "out_of_scope": [
+      "What this plan does NOT do"
+    ],
+    "constraints": [
+      "MUST enforce production-ready code",
+      "MUST NOT modify files outside path_allowlist",
+      "MUST verify all tests pass"
+    ]
+  },
+  "phase_definitions": [
+    {
+      "phase_id": "PHASE_NAME",
+      "objective": "Plain English objective for this phase (no code symbols)",
+      "allowed_operations": [
+        "write_file",
+        "read_file",
+        "verify_workspace_integrity"
+      ],
+      "forbidden_operations": [
+        "delete_file",
+        "execute_command"
+      ],
+      "required_intent_artifacts": [
+        "path/to/file.intent.md"
+      ],
+      "verification_commands": [
+        "npm test",
+        "npm run lint"
+      ],
+      "expected_outcomes": [
+        "File created at path/to/file",
+        "All tests pass",
+        "No lint errors"
+      ],
+      "failure_stop_conditions": [
+        "npm test fails",
+        "File not created",
+        "Lint errors detected"
+      ]
+    }
+  ],
+  "path_allowlist": [
+    "src/",
+    "tests/",
+    "docs/"
+  ],
+  "verification_gates": [
+    "All files in path_allowlist were modified or created",
+    "No files outside path_allowlist were touched",
+    "All verification_commands passed",
+    "All expected_outcomes are observable",
+    "Plan signature is valid"
+  ],
+  "forbidden_actions": [
+    "MUST NOT modify files outside path_allowlist",
+    "MUST NOT use direct filesystem access (use MCP tools only)",
+    "MUST NOT execute arbitrary commands",
+    "MUST NOT modify git history",
+    "MUST NOT access .env, .ssh, .aws, or other credential files"
+  ],
+  "rollback_failure_policy": {
+    "automatic_rollback_triggers": [
+      "verification_commands fail",
+      "expected_outcomes not observable",
+      "files created outside path_allowlist"
+    ],
+    "rollback_procedure": [
+      "Delete files created in reverse order of creation",
+      "Restore from backup if available",
+      "Log rollback to audit trail"
+    ],
+    "recovery_steps": [
+      "Notify human operator of failure with full context",
+      "Provide audit trail showing what was executed",
+      "Suggest root cause and remediation"
+    ]
+  }
+}

@@ -6,23 +6,31 @@ This is the operator's responsibility. Implement in your planning/orchestration 
 
 ## Validation Checklist
 
-### 1. Plan Schema Validation
+### 1. ATLAS-GATE Plan Schema Validation
 ```
-✓ Plan is valid JSON or YAML
-✓ Root object has "steps" key (array)
-✓ Each step has:
-    - tool: string (in whitelist)
-    - arguments: object
-    - intent: string (non-empty)
-    - optional: scope, timeout, continue_on_error
-✓ No unknown keys allowed
+✓ Plan is valid JSON
+✓ Root object contains these required keys:
+    - atlas_gate_plan_signature
+    - role
+    - status
+    - plan_metadata
+    - scope_and_constraints
+    - phase_definitions
+    - path_allowlist
+    - verification_gates
+    - forbidden_actions
+    - rollback_failure_policy
+✓ role == "ANTIGRAVITY"
+✓ status == "APPROVED"
+✓ phase_definitions is a non-empty array
+✓ Each phase contains the 8 ATLAS-GATE required fields
 ```
 
 ### 2. Plan Hash Confirmation
 ```
-✓ Compute SHA256(plan content)
-✓ Compare against expected hash (if provided)
-✓ Persist hash in session context
+✓ Canonicalize JSON plan content exactly as ATLAS-GATE does
+✓ Verify embedded `atlas_gate_plan_signature` or compare against expected signature
+✓ Persist signature/hash in session context for immutability checks
 ```
 
 ### 3. Plan Approval Confirmation
@@ -41,26 +49,26 @@ This is the operator's responsibility. Implement in your planning/orchestration 
 
 ### 5. Tool Whitelist Confirmation
 ```
-✓ Each tool in plan is in /etc/windsurf/policy/tool_whitelist.conf
-✓ No disallowed tools
-✓ No reasoning or planning tools
+✓ Each phase allowed operation maps to ATLAS-GATE-MCP tool names
+✓ No legacy names such as `atlas_gate.*` or `mcp_atlas-gate-mcp_*`
+✓ No disallowed or unknown tools
 ```
 
-### 6. Step Validation
+### 6. Phase Validation
 ```
-For each step:
-  ✓ Tool is in whitelist
-  ✓ Arguments are fully specified (no inferred values)
-  ✓ Intent is clear and non-empty
-  ✓ No ambiguity in step definition
-  ✓ Single tool per step (no merged operations)
+For each phase:
+  ✓ phase_id is deterministic and uppercase with underscores
+  ✓ objective is concrete and plain English
+  ✓ allowed_operations are explicitly listed
+  ✓ verification_commands are fully specified
+  ✓ failure_stop_conditions are explicit and non-ambiguous
 ```
 
 ### 7. Determinism Check
 ```
-✓ Plan is deterministic (no if/else branches unless explicit)
-✓ All randomness and variation is represented in plan
-✓ Execution order is fixed
+✓ Plan is deterministic (no ambiguous language such as may/should/optional)
+✓ All randomness and variation is represented explicitly in phase_definitions
+✓ Execution order is fixed by the phase list
 ```
 
 ## Rejection Criteria
@@ -68,11 +76,11 @@ For each step:
 Reject plan if:
 - Schema invalid
 - Hash mismatch
-- Contains disallowed tools
-- Ambiguous step definitions
+- Contains disallowed tools or non-canonical MCP names
+- Ambiguous phase definitions
 - Paths outside workspace
 - Writes to protected paths
-- Missing intents
+- Missing required fields
 - Non-deterministic structure
 
 ## Approval Signal
@@ -81,7 +89,7 @@ Only when ALL checks pass:
 ```json
 {
   "status": "approved",
-  "plan_hash": "...",
+  "plan_signature": "...",
   "validated_at": "...",
   "validator": "...",
   "scope": "..."
@@ -94,7 +102,7 @@ Pass this to Windsurf executor.
 
 Once approved and passed to Windsurf:
 - Plan is immutable
-- Windsurf will verify hash at each step
+- Windsurf will verify signature/hash continuity at each step
 - Any modification is detected and rejected
 - Audit trail is preserved
 

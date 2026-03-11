@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Plan Policy Hook — Enforces JSON plan structure compliance for ATLAS-GATE.
-Only activates when plans are being written (docs/plans/).
+Plan Policy Hook — Enforces JSON plan structure compliance for ATLAS-GATE-MCP.
+Only activates when JSON plans are being written to docs/plans/.
 - Checks all required top-level keys
 - Validates each phase has the 8 required fields
 - Checks for forbidden patterns (stubs, ambiguous language)
@@ -27,8 +27,8 @@ def main():
         sys.exit(0)
 
     path = payload.get("path", "")
-    # Accept both .json and .md extensions since plans may be written as either
-    if not ("docs/plans/" in path and (path.endswith(".json") or path.endswith(".md"))):
+    # ATLAS-GATE-MCP plans are canonical JSON artifacts under docs/plans/
+    if not ("docs/plans/" in path and path.endswith(".json")):
         sys.exit(0)
 
     content = payload.get("content", "")

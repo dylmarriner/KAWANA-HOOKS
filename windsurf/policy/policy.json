@@ -3,55 +3,61 @@
   "profile": "code_quality_first",
   "atlas_gate_enabled": true,
   "execution_profile": "standard",
+  "intent_artifact_enforcement": {
+    "enabled": true,
+    "required_for_write_file": true,
+    "schema": {
+      "required_sections": [
+        "Purpose",
+        "Authority",
+        "Inputs",
+        "Outputs",
+        "Invariants",
+        "Failure Modes",
+        "Debug Signals",
+        "Out-of-Scope"
+      ],
+      "purpose_requirements": {
+        "min_length": 30,
+        "reject_code_symbols": true,
+        "reject_ambiguous_language": true
+      },
+      "authority_format": {
+        "required_keys": ["Plan Signature", "Phase ID"]
+      }
+    }
+  },
   "code_quality_mode": {
     "enabled": true,
-    "description": "Enforce code quality standards (no TODOs, stubs, incomplete code) on ALL writes, regardless of gate type",
+    "description": "Enforce code quality standards (no TODOs, stubs, incomplete code) on ALL writes via MCP tools only",
     "enforce_completeness": true,
     "enforce_documentation": false,
     "enforce_execution_safety": true,
     "enforce_file_guardrails": false,
-    "allow_direct_writes": true,
+    "allow_direct_writes": false,
+    "mcp_only": true,
     "always_run_quality_checks": true
   },
   "mcp_tool_allowlist": [
     "begin_session",
-    "read_prompt",
     "list_plans",
     "read_file",
     "write_file",
+    "save_plan",
+    "lint_plan",
     "read_audit_log",
     "verify_workspace_integrity",
     "replay_execution",
     "generate_attestation_bundle",
     "verify_attestation_bundle",
     "export_attestation_bundle",
-    "bootstrap_create_foundation_plan",
-    "lint_plan",
-    "mcp_atlas-gate-mcp_begin_session",
-    "mcp_atlas-gate-mcp_read_prompt",
-    "mcp_atlas-gate-mcp_list_plans",
-    "mcp_atlas-gate-mcp_read_file",
-    "mcp_atlas-gate-mcp_write_file",
-    "mcp_atlas-gate-mcp_read_audit_log",
-    "mcp_atlas-gate-mcp_verify_workspace_integrity",
-    "mcp_atlas-gate-mcp_replay_execution",
-    "mcp_atlas-gate-mcp_generate_attestation_bundle",
-    "mcp_atlas-gate-mcp_verify_attestation_bundle",
-    "mcp_atlas-gate-mcp_export_attestation_bundle",
-    "mcp_atlas-gate-mcp_bootstrap_create_foundation_plan",
-    "mcp_atlas-gate-mcp_lint_plan",
-    "write_to_file",
-    "replace_file_content",
-    "multi_replace_file_content",
-    "list_dir",
-    "view_file",
-    "grep_search",
-    "find_by_name",
-    "view_file_outline",
-    "view_code_item",
-    "run_command",
-    "command_status",
-    "send_command_input"
+    "generate_remediation_proposals",
+    "list_proposals",
+    "generate_maturity_report",
+    "recovery_initiate",
+    "recovery_confirm",
+    "recovery_status",
+    "commit_phase"
   ],
   "block_commands_regex": [
     "^rm -rf /$",
@@ -59,10 +65,10 @@
     "^shutdown$"
   ],
   "filesystem": {
-    "direct_read": true,
-    "direct_write": true,
-    "direct_exec": true,
-    "comment": "Enforced Direct: standard tools allowed, but subject to hook enforcement"
+    "direct_read": false,
+    "direct_write": false,
+    "direct_exec": false,
+    "comment": "MCP-Only: All operations must go through authorized MCP tools (read_file, write_file, etc.). Direct filesystem access is blocked."
   },
   "tokens": {
     "audit_ok": "[AUDIT_OK]",
@@ -633,7 +639,7 @@
       "/.local/share/windsurf-hooks/",
       "/etc/windsurf/"
     ],
-    "protected_paths_comment": "These paths are READ-ONLY. All modifications must use atlas_gate.write tool.",
+    "protected_paths_comment": "These paths are READ-ONLY. All modifications must use the canonical ATLAS-GATE-MCP write_file tool.",
     "suspicious_patterns": [
       "node_modules",
       "\\.git",
@@ -672,50 +678,57 @@
     "enabled": true,
     "enforce_mode": "strict",
     "operations": {
-      "atlas_gate.read": {
+      "begin_session": {
         "required_fields": [
-          "path"
-        ],
-        "optional_fields": [
-          "encoding",
-          "max_bytes"
-        ],
-        "description": "Read file via ATLAS-GATE"
-      },
-      "atlas_gate.write": {
-        "required_fields": [
-          "path",
-          "content"
-        ],
-        "optional_fields": [
-          "mode",
-          "encoding"
-        ],
-        "description": "Write file via ATLAS-GATE"
-      },
-      "atlas_gate.exec": {
-        "required_fields": [
-          "command"
-        ],
-        "optional_fields": [
-          "timeout",
-          "env"
-        ],
-        "description": "Execute command via ATLAS-GATE"
-      },
-      "atlas_gate.stat": {
-        "required_fields": [
-          "path"
+          "workspace_root"
         ],
         "optional_fields": [],
-        "description": "Stat file via ATLAS-GATE"
+        "description": "Initialize and lock the workspace authority for the session"
+      },
+      "read_file": {
+        "required_fields": [
+          "path"
+        ],
+        "optional_fields": [
+          "encoding"
+        ],
+        "description": "Read repository file via ATLAS-GATE-MCP"
+      },
+      "write_file": {
+        "required_fields": [
+          "path",
+          "plan"
+        ],
+        "optional_fields": [
+          "content",
+          "patch",
+          "role",
+          "intent"
+        ],
+        "description": "Authoritative audited file write via ATLAS-GATE-MCP"
+      },
+      "lint_plan": {
+        "required_fields": [],
+        "optional_fields": [
+          "content",
+          "path",
+          "signature"
+        ],
+        "description": "Validate a plan without approval"
+      },
+      "save_plan": {
+        "required_fields": [
+          "content"
+        ],
+        "optional_fields": [],
+        "description": "Sign and save a lint-passing plan to docs/plans/<signature>.json"
       }
     },
     "filesystem": {
       "direct_read": false,
       "direct_write": false,
       "direct_exec": false,
-      "comment": "All operations must go through ATLAS-GATE tools"
+      "comment": "All governed operations must go through canonical ATLAS-GATE-MCP tool names"
     },
     "forbidden_paths": {
       ".ssh": "SSH keys and config",

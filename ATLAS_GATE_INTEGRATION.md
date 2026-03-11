@@ -8,9 +8,9 @@
 
 ### 4 New ATLAS-GATE Enforcement Hooks
 
-1. **pre_mcp_tool_use_atlas_gate.py** (155 lines)
-   - Primary gate: reject anything not `atlas_gate.*`
-   - Validate ATLAS-GATE payload schema
+1. **pre_mcp_tool_use_atlas_gate.py**
+   - Primary gate: reject anything not in the canonical ATLAS-GATE-MCP tool surface
+   - Validate modern MCP payload shapes and canonical tool names
    - No fallbacks, no exceptions
 
 2. **pre_run_command_kill_switch.py** (60 lines)
@@ -33,8 +33,8 @@
 **windsurf/policy/policy.json**
 - Added `execution_profile: "standard"` (changeable to "execution_only")
 - Added `atlas_gate_enabled: true`
-- Added full `atlas_gate` section with:
-  - Operations (read, write, exec, stat)
+- Added aligned `atlas_gate` section with:
+  - Canonical operations (`begin_session`, `read_file`, `write_file`, `lint_plan`, `save_plan`)
   - Required/optional fields
   - Forbidden paths and extensions
   - Escape patterns
@@ -144,14 +144,13 @@ Together, they form a defense-in-depth system.
   "execution_profile": "standard",
   "atlas_gate_enabled": true,
   "mcp_tool_allowlist": [
-    "atlas_gate.read",
-    "atlas_gate.write",
-    "atlas_gate.exec",
-    "atlas_gate.stat",
-    "search_code",
-    "list_files",
+    "begin_session",
+    "list_plans",
     "read_file",
-    "..."
+    "write_file",
+    "read_audit_log",
+    "verify_workspace_integrity",
+    "replay_execution"
   ]
 }
 ```
@@ -165,10 +164,12 @@ Native tools still work, but ATLAS-GATE tools are primary.
   "execution_profile": "execution_only",
   "atlas_gate_enabled": true,
   "mcp_tool_allowlist": [
-    "atlas_gate.read",
-    "atlas_gate.write",
-    "atlas_gate.exec",
-    "atlas_gate.stat"
+    "begin_session",
+    "list_plans",
+    "read_file",
+    "write_file",
+    "lint_plan",
+    "save_plan"
   ],
   "block_commands_regex": [".*"]
 }
@@ -199,7 +200,7 @@ sudo cp windsurf/hooks.json /etc/windsurf/
 
 # 4. Verify
 python3 windsurf-hooks/pre_mcp_tool_use_atlas_gate.py << 'EOF'
-{"tool_info": {"tool_name": "atlas_gate.read", "path": "/etc/hosts"}}
+{"tool_info": {"tool_name": "read_file", "arguments": {"path": "README.md"}}}
 EOF
 # Should exit 0
 ```
@@ -223,15 +224,15 @@ python3 -m py_compile windsurf-hooks/pre_write_code_escape_detection.py
 ### Functional Test
 
 ```bash
-# Test 1: ATLAS-GATE read allowed
-echo '{"tool_info": {"tool_name": "atlas_gate.read", "path": "/etc/hosts"}}' | \
+# Test 1: canonical read_file allowed
+echo '{"tool_info": {"tool_name": "read_file", "arguments": {"path": "README.md"}}}' | \
   python3 windsurf-hooks/pre_mcp_tool_use_atlas_gate.py
 # Expected: exit 0
 
-# Test 2: Non-ATLAS-GATE tool rejected
-echo '{"tool_info": {"tool_name": "read_file", "path": "/etc/hosts"}}' | \
+# Test 2: legacy atlas_gate wrapper rejected
+echo '{"tool_info": {"tool_name": "atlas_gate.read", "arguments": {"path": "README.md"}}}' | \
   python3 windsurf-hooks/pre_mcp_tool_use_atlas_gate.py 2>&1 | grep BLOCKED
-# Expected: "BLOCKED: Only ATLAS-GATE tools..."
+# Expected: blocked because wrapper names are no longer canonical
 
 # Test 3: Escape patterns blocked
 echo '{"tool_info": {"edits": [{"path": "test.py", "new_string": "import subprocess"}]}}' | \
