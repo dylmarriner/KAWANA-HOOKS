@@ -2,7 +2,7 @@
   "_comment": "ATLAS-GATE Windsurf Policy: Code quality enforcement with optional direct writes",
   "profile": "code_quality_first",
   "atlas_gate_enabled": true,
-  "execution_profile": "standard",
+  "execution_profile": "execution_only",
   "intent_artifact_enforcement": {
     "enabled": true,
     "required_for_write_file": true,
@@ -23,7 +23,10 @@
         "reject_ambiguous_language": true
       },
       "authority_format": {
-        "required_keys": ["Plan Signature", "Phase ID"]
+        "required_keys": [
+          "Plan Signature",
+          "Phase ID"
+        ]
       }
     }
   },
@@ -60,9 +63,7 @@
     "commit_phase"
   ],
   "block_commands_regex": [
-    "^rm -rf /$",
-    "^reboot$",
-    "^shutdown$"
+    ".*"
   ],
   "filesystem": {
     "direct_read": false,
