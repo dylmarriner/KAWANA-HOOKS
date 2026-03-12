@@ -3,11 +3,17 @@
 ##############################################################################
 # PRODUCTION DEPLOYMENT SCRIPT - ATLAS-GATE-MCP ENFORCEMENT
 #
-# Purpose: Deploy all windsurf hooks and ATLAS-GATE-MCP enforcement to
-#          production systems with safety checks, rollback capability, and
-#          comprehensive verification.
+# Purpose: Deploy all Windsurf + Antigravity hooks and ATLAS-GATE-MCP 
+#          enforcement to production systems with safety checks, rollback 
+#          capability, and comprehensive verification.
 #
 # Usage: sudo bash PRODUCTION_DEPLOY.sh [--dry-run] [--verify-only]
+#
+# Deploys:
+#   - Windsurf hooks (40 hooks for code generation enforcement)
+#   - Windsurf policy (execution_only mode)
+#   - Antigravity hooks (4 hooks for plan validation)
+#   - Antigravity policy (plan linting + remediation)
 #
 # Safety Features:
 #   - Pre-deployment verification
@@ -34,15 +40,25 @@ DRY_RUN=false
 VERIFY_ONLY=false
 DEPLOYMENT_LOG="/var/log/windsurf-deployment-${TIMESTAMP}.log"
 
-# Source paths
+# Source paths - WINDSURF
 WINDSURF_HOOKS_SRC="${REPO_DIR}/windsurf-hooks"
 WINDSURF_POLICY_SRC="${REPO_DIR}/windsurf/policy/policy.json"
 WINDSURF_HOOKS_REG_SRC="${REPO_DIR}/windsurf/hooks.json"
 
-# Deployment targets
+# Source paths - ANTIGRAVITY
+ANTIGRAVITY_HOOKS_SRC="${REPO_DIR}/antigravity-hooks"
+ANTIGRAVITY_POLICY_SRC="${REPO_DIR}/antigravity/policy/policy.json"
+ANTIGRAVITY_HOOKS_REG_SRC="${REPO_DIR}/antigravity/hooks.json"
+
+# Deployment targets - WINDSURF
 WINDSURF_HOOKS_DEST="/usr/local/share/windsurf-hooks"
 WINDSURF_POLICY_DEST="/etc/windsurf/policy/policy.json"
 WINDSURF_HOOKS_REG_DEST="/etc/windsurf/hooks.json"
+
+# Deployment targets - ANTIGRAVITY
+ANTIGRAVITY_HOOKS_DEST="/usr/local/share/antigravity-hooks"
+ANTIGRAVITY_POLICY_DEST="/etc/antigravity/policy/policy.json"
+ANTIGRAVITY_HOOKS_REG_DEST="/etc/antigravity/hooks.json"
 
 # Counters
 PASSED=0
@@ -90,18 +106,35 @@ check_root() {
 check_sources() {
     local failed=0
     
+    # Check WINDSURF sources
     if [[ ! -d "$WINDSURF_HOOKS_SRC" ]]; then
-        log_error "Hook source not found: $WINDSURF_HOOKS_SRC"
+        log_error "Windsurf hooks source not found: $WINDSURF_HOOKS_SRC"
         ((failed++))
     fi
     
     if [[ ! -f "$WINDSURF_POLICY_SRC" ]]; then
-        log_error "Policy source not found: $WINDSURF_POLICY_SRC"
+        log_error "Windsurf policy source not found: $WINDSURF_POLICY_SRC"
         ((failed++))
     fi
     
     if [[ ! -f "$WINDSURF_HOOKS_REG_SRC" ]]; then
-        log_error "Hook registry source not found: $WINDSURF_HOOKS_REG_SRC"
+        log_error "Windsurf hooks registry source not found: $WINDSURF_HOOKS_REG_SRC"
+        ((failed++))
+    fi
+    
+    # Check ANTIGRAVITY sources
+    if [[ ! -d "$ANTIGRAVITY_HOOKS_SRC" ]]; then
+        log_error "Antigravity hooks source not found: $ANTIGRAVITY_HOOKS_SRC"
+        ((failed++))
+    fi
+    
+    if [[ ! -f "$ANTIGRAVITY_POLICY_SRC" ]]; then
+        log_error "Antigravity policy source not found: $ANTIGRAVITY_POLICY_SRC"
+        ((failed++))
+    fi
+    
+    if [[ ! -f "$ANTIGRAVITY_HOOKS_REG_SRC" ]]; then
+        log_error "Antigravity hooks registry source not found: $ANTIGRAVITY_HOOKS_REG_SRC"
         ((failed++))
     fi
     
@@ -109,7 +142,7 @@ check_sources() {
         return 1
     fi
     
-    log_info "All source files verified"
+    log_info "All source files verified (Windsurf + Antigravity)"
     return 0
 }
 
@@ -234,59 +267,79 @@ deploy_hooks() {
     log_section "DEPLOYING HOOKS"
     
     if [[ "$DRY_RUN" == "true" ]]; then
-        log_info "[DRY-RUN] Would deploy hooks to $WINDSURF_HOOKS_DEST"
+        log_info "[DRY-RUN] Would deploy Windsurf hooks to $WINDSURF_HOOKS_DEST"
+        log_info "[DRY-RUN] Would deploy Antigravity hooks to $ANTIGRAVITY_HOOKS_DEST"
         return 0
     fi
     
+    # Deploy Windsurf hooks
     mkdir -p "$WINDSURF_HOOKS_DEST"
-    
-    # Copy hooks
     cp -r "$WINDSURF_HOOKS_SRC"/* "$WINDSURF_HOOKS_DEST/"
-    
-    # Set permissions
     find "$WINDSURF_HOOKS_DEST" -type f -name "*.py" -exec chmod 755 {} \;
     chown -R root:root "$WINDSURF_HOOKS_DEST"
+    log_info "Windsurf hooks deployed to $WINDSURF_HOOKS_DEST"
     
-    log_info "Hooks deployed to $WINDSURF_HOOKS_DEST"
+    # Deploy Antigravity hooks
+    mkdir -p "$ANTIGRAVITY_HOOKS_DEST"
+    cp -r "$ANTIGRAVITY_HOOKS_SRC"/* "$ANTIGRAVITY_HOOKS_DEST/"
+    find "$ANTIGRAVITY_HOOKS_DEST" -type f -name "*.py" -exec chmod 755 {} \;
+    chown -R root:root "$ANTIGRAVITY_HOOKS_DEST"
+    log_info "Antigravity hooks deployed to $ANTIGRAVITY_HOOKS_DEST"
 }
 
 deploy_policy() {
-    log_section "DEPLOYING POLICY"
+    log_section "DEPLOYING POLICIES"
     
     if [[ "$DRY_RUN" == "true" ]]; then
-        log_info "[DRY-RUN] Would deploy policy to $WINDSURF_POLICY_DEST"
+        log_info "[DRY-RUN] Would deploy Windsurf policy to $WINDSURF_POLICY_DEST"
+        log_info "[DRY-RUN] Would deploy Antigravity policy to $ANTIGRAVITY_POLICY_DEST"
         return 0
     fi
     
+    # Deploy Windsurf policy
     mkdir -p "$(dirname "$WINDSURF_POLICY_DEST")"
     cp "$WINDSURF_POLICY_SRC" "$WINDSURF_POLICY_DEST"
     chmod 644 "$WINDSURF_POLICY_DEST"
     chown root:root "$WINDSURF_POLICY_DEST"
     
-    # Verify policy content
     local exec_profile=$(python3 -c "import json; print(json.load(open('$WINDSURF_POLICY_DEST'))['execution_profile'])" 2>/dev/null)
     if [[ "$exec_profile" == "execution_only" ]]; then
-        log_info "Policy deployed (execution_profile: execution_only)"
+        log_info "Windsurf policy deployed (execution_profile: execution_only)"
     else
-        log_error "Policy deployment issue: execution_profile = $exec_profile"
+        log_error "Windsurf policy deployment issue: execution_profile = $exec_profile"
         return 1
     fi
+    
+    # Deploy Antigravity policy
+    mkdir -p "$(dirname "$ANTIGRAVITY_POLICY_DEST")"
+    cp "$ANTIGRAVITY_POLICY_SRC" "$ANTIGRAVITY_POLICY_DEST"
+    chmod 644 "$ANTIGRAVITY_POLICY_DEST"
+    chown root:root "$ANTIGRAVITY_POLICY_DEST"
+    log_info "Antigravity policy deployed"
 }
 
 deploy_hooks_registry() {
-    log_section "DEPLOYING HOOK REGISTRY"
+    log_section "DEPLOYING HOOK REGISTRIES"
     
     if [[ "$DRY_RUN" == "true" ]]; then
-        log_info "[DRY-RUN] Would deploy hooks registry to $WINDSURF_HOOKS_REG_DEST"
+        log_info "[DRY-RUN] Would deploy Windsurf hooks registry to $WINDSURF_HOOKS_REG_DEST"
+        log_info "[DRY-RUN] Would deploy Antigravity hooks registry to $ANTIGRAVITY_HOOKS_REG_DEST"
         return 0
     fi
     
+    # Deploy Windsurf hooks registry
     mkdir -p "$(dirname "$WINDSURF_HOOKS_REG_DEST")"
     cp "$WINDSURF_HOOKS_REG_SRC" "$WINDSURF_HOOKS_REG_DEST"
     chmod 644 "$WINDSURF_HOOKS_REG_DEST"
     chown root:root "$WINDSURF_HOOKS_REG_DEST"
+    log_info "Windsurf hooks registry deployed"
     
-    log_info "Hook registry deployed to $WINDSURF_HOOKS_REG_DEST"
+    # Deploy Antigravity hooks registry
+    mkdir -p "$(dirname "$ANTIGRAVITY_HOOKS_REG_DEST")"
+    cp "$ANTIGRAVITY_HOOKS_REG_SRC" "$ANTIGRAVITY_HOOKS_REG_DEST"
+    chmod 644 "$ANTIGRAVITY_HOOKS_REG_DEST"
+    chown root:root "$ANTIGRAVITY_HOOKS_REG_DEST"
+    log_info "Antigravity hooks registry deployed"
 }
 
 ###############################################################################
@@ -296,29 +349,54 @@ deploy_hooks_registry() {
 verify_hook_files() {
     log_section "VERIFYING HOOK FILES"
     
-    local hook_count=$(find "$WINDSURF_HOOKS_DEST" -name "*.py" -type f | wc -l)
+    # Verify Windsurf hooks
+    local windsurf_count=$(find "$WINDSURF_HOOKS_DEST" -name "*.py" -type f | wc -l)
     
-    if [[ $hook_count -lt 25 ]]; then
-        log_error "Expected at least 25 hooks, found $hook_count"
+    if [[ $windsurf_count -lt 25 ]]; then
+        log_error "Expected at least 25 Windsurf hooks, found $windsurf_count"
         return 1
     fi
     
-    log_info "Found $hook_count hooks"
+    log_info "Found $windsurf_count Windsurf hooks"
     
-    # Test key hooks
-    local key_hooks=(
+    # Test Windsurf key hooks
+    local windsurf_key_hooks=(
         "pre_mcp_tool_use_atlas_gate.py"
         "pre_write_code_escape_detection.py"
         "pre_run_command_kill_switch.py"
         "pre_filesystem_write_atlas_enforcement.py"
     )
     
-    for hook in "${key_hooks[@]}"; do
+    for hook in "${windsurf_key_hooks[@]}"; do
         if [[ ! -f "$WINDSURF_HOOKS_DEST/$hook" ]]; then
-            log_error "Critical hook missing: $hook"
+            log_error "Critical Windsurf hook missing: $hook"
             return 1
         fi
-        log_info "Critical hook verified: $hook"
+        log_info "Windsurf hook verified: $hook"
+    done
+    
+    # Verify Antigravity hooks
+    local antigravity_count=$(find "$ANTIGRAVITY_HOOKS_DEST" -name "*.py" -type f | wc -l)
+    
+    if [[ $antigravity_count -lt 3 ]]; then
+        log_error "Expected at least 3 Antigravity hooks, found $antigravity_count"
+        return 1
+    fi
+    
+    log_info "Found $antigravity_count Antigravity hooks"
+    
+    # Test Antigravity key hooks
+    local antigravity_key_hooks=(
+        "pre_mcp_tool_antigravity.py"
+        "pre_plan_auditor.py"
+    )
+    
+    for hook in "${antigravity_key_hooks[@]}"; do
+        if [[ ! -f "$ANTIGRAVITY_HOOKS_DEST/$hook" ]]; then
+            log_error "Critical Antigravity hook missing: $hook"
+            return 1
+        fi
+        log_info "Antigravity hook verified: $hook"
     done
     
     return 0
@@ -430,7 +508,7 @@ main() {
     mkdir -p "$(dirname "$DEPLOYMENT_LOG")"
     touch "$DEPLOYMENT_LOG"
     
-    log_section "WINDSURF ATLAS-GATE-MCP PRODUCTION DEPLOYMENT"
+    log_section "WINDSURF + ANTIGRAVITY ATLAS-GATE-MCP PRODUCTION DEPLOYMENT"
     log_info "Timestamp: $TIMESTAMP"
     log_info "Deployment log: $DEPLOYMENT_LOG"
     
@@ -467,7 +545,7 @@ main() {
     
     if [[ $FAILED -eq 0 ]]; then
         log_info "DEPLOYMENT SUCCESSFUL"
-        log_info "Windsurf is now enforcing ATLAS-GATE-MCP-only code writing"
+        log_info "Windsurf + Antigravity are now enforcing ATLAS-GATE-MCP"
         log_info "Backup location: $BACKUP_DIR"
         log_info "Deployment log: $DEPLOYMENT_LOG"
         exit 0
