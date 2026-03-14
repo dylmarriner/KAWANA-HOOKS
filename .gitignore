@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+
+# OS specific
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Repository Specific
+windsurf-hooker/
+.atlas-gate/recover/
+*.intent.md
+
+# Logs and databases
+*.log
+*.sqlite
