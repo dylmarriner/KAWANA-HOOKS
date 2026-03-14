@@ -1,0 +1,103 @@
+{
+  "atlas_gate_plan_signature": "MEQCIB32SfTN3C8PpNyH5Bs7VSrEIaGcP2xFF9u_XSZCjAjiAiB84vap8i302XBbINPEanN2D5HM-dAmek09AW76nAj2uQ",
+  "role": "ANTIGRAVITY",
+  "status": "APPROVED",
+  "plan_metadata": {
+    "plan_id": "GITHUB_PUSH_20260314",
+    "version": "1.0.0",
+    "author": "Antigravity",
+    "timestamp": "2026-03-14T18:25:00Z",
+    "governance": "ATLAS-GATE-v2"
+  },
+  "scope_and_constraints": {
+    "objective": "MUST safely stage, commit, and push pending changes in .atlas-gate/ to the remote repository.",
+    "affected_files": [
+      ".atlas-gate/audit.log",
+      ".atlas-gate/governance.json"
+    ],
+    "out_of_scope": [
+      "Modifying any product code or logic.",
+      "Creating new branches."
+    ],
+    "constraints": [
+      "MUST use binary language (MUST, MUST NOT).",
+      "MUST NOT include stubs or TODOs.",
+      "MUST verify integrity after push."
+    ]
+  },
+  "phase_definitions": [
+    {
+      "phase_id": "PHASE_001_PREPARE_PLAN",
+      "objective": "MUST generate, lint, and save the formal ATLAS-GATE JSON plan.",
+      "allowed_operations": [
+        "lint_plan",
+        "save_plan",
+        "write_file"
+      ],
+      "forbidden_operations": [
+        "execute_shell",
+        "mcp_GitKraken_git_push"
+      ],
+      "required_intent_artifacts": [],
+      "verification_commands": [
+        "ls docs/plans/*.json"
+      ],
+      "expected_outcomes": [
+        "Signed plan exists in docs/plans/."
+      ],
+      "failure_stop_conditions": [
+        "lint_plan fails.",
+        "save_plan fails."
+      ]
+    },
+    {
+      "phase_id": "PHASE_002_EXECUTE_PUSH",
+      "objective": "MUST stage .atlas-gate files and push to origin/main.",
+      "allowed_operations": [
+        "mcp_GitKraken_git_add_or_commit",
+        "mcp_GitKraken_git_push"
+      ],
+      "forbidden_operations": [
+        "write_file",
+        "rm"
+      ],
+      "required_intent_artifacts": [],
+      "verification_commands": [
+        "mcp_GitKraken_git_status"
+      ],
+      "expected_outcomes": [
+        "Working directory is clean.",
+        "Branch is up to date with origin."
+      ],
+      "failure_stop_conditions": [
+        "git push fails.",
+        "Branch mismatch detected."
+      ]
+    }
+  ],
+  "path_allowlist": [
+    ".atlas-gate/audit.log",
+    ".atlas-gate/governance.json",
+    "docs/plans/*.json"
+  ],
+  "verification_gates": [
+    "GATE_CLEAN: git status MUST show no unstaged changes after execution.",
+    "GATE_REMOTE: git status MUST show branch is up to date with origin/main."
+  ],
+  "forbidden_actions": [
+    "MUST NOT push to any branch other than main.",
+    "MUST NOT use --force or --delete.",
+    "MUST NOT commit files outside the .atlas-gate/ directory."
+  ],
+  "rollback_failure_policy": {
+    "automatic_rollback_triggers": [
+      "Any failed git command or verification gate failure."
+    ],
+    "rollback_procedure": [
+      "git reset --hard HEAD"
+    ],
+    "recovery_steps": [
+      "Review audit.log and re-verify connectivity before retry."
+    ]
+  }
+}
