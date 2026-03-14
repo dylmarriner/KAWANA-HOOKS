@@ -5,7 +5,11 @@
   "semantic_enforcement": true,
   "maturity_threshold": 4.5,
   "remediation_required": true,
-  "audit_scope": ["src", "lib", "include"],
+  "audit_scope": [
+    "src",
+    "lib",
+    "include"
+  ],
   "plan_requirements": {
     "required_top_level_keys": [
       "atlas_gate_plan_signature",
@@ -29,14 +33,14 @@
       "Rollback / Failure Policy"
     ],
     "required_phase_fields": [
-      "Phase ID",
-      "Objective",
-      "Allowed operations",
-      "Forbidden operations",
-      "Required intent artifacts",
-      "Verification commands",
-      "Expected outcomes",
-      "Failure stop conditions"
+      "phase_id",
+      "objective",
+      "allowed_operations",
+      "forbidden_operations",
+      "required_intent_artifacts",
+      "verification_commands",
+      "expected_outcomes",
+      "failure_stop_conditions"
     ],
     "hard_block_patterns": [
       "always allow",
@@ -63,27 +67,49 @@
       "dummy"
     ],
     "critical_block_patterns": [
-       "stub", "STUB", "DEMO", "placeholder", "temporary",
-       "return false", "return 0", "return 1", "=> false",
-       "SYSTEM", "approved_by", "approvedBy",
-       "if (true)", "if(true)",
-       "@ts-ignore", "@ts-nocheck",
-       "// eslint-disable",
-       "jest.mock", "sinon.stub", "vi.mock",
-       "sample", "Sample", "test_only", "testonly",
-       "noop", "no-op", "hack", "HACK", "temp", "TMP", "tmp"
-     ]
-     },
-     "plan_signature_requirements": {
-     "algorithm": "ECDSA P-256",
-     "implementation": "Cosign/Sigstore",
-     "must_be_signed": true,
-     "storage": "docs/plans/<signature>.json (immutable)",
-     "immutable_after_save": true
-     },
-     "intent_artifact_requirements": {
-     "required_for_windsurf_writes": true,
-     "required_sections": [
+      "stub",
+      "STUB",
+      "DEMO",
+      "placeholder",
+      "temporary",
+      "return false",
+      "return 0",
+      "return 1",
+      "=> false",
+      "SYSTEM",
+      "approved_by",
+      "approvedBy",
+      "if (true)",
+      "if(true)",
+      "@ts-ignore",
+      "@ts-nocheck",
+      "// eslint-disable",
+      "jest.mock",
+      "sinon.stub",
+      "vi.mock",
+      "sample",
+      "Sample",
+      "test_only",
+      "testonly",
+      "noop",
+      "no-op",
+      "hack",
+      "HACK",
+      "temp",
+      "TMP",
+      "tmp"
+    ]
+  },
+  "plan_signature_requirements": {
+    "algorithm": "ECDSA P-256",
+    "implementation": "Cosign/Sigstore",
+    "must_be_signed": true,
+    "storage": "docs/plans/<signature>.json (immutable)",
+    "immutable_after_save": true
+  },
+  "intent_artifact_requirements": {
+    "required_for_windsurf_writes": true,
+    "required_sections": [
       "Purpose",
       "Authority",
       "Inputs",
@@ -92,10 +118,10 @@
       "Failure Modes",
       "Debug Signals",
       "Out-of-Scope"
-     ],
-     "authority_must_include": [
+    ],
+    "authority_must_include": [
       "Plan Signature",
       "Phase ID"
-     ]
-     }
-     }
+    ]
+  }
+}

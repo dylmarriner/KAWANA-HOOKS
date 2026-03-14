@@ -3,93 +3,97 @@
   "role": "ANTIGRAVITY",
   "status": "APPROVED",
   "plan_metadata": {
-    "plan_id": "PLAN_ID",
+    "plan_id": "YOUR_PLAN_ID_HERE",
     "version": "1.0.0",
-    "author": "ANTIGRAVITY",
-    "timestamp": "2026-03-11T00:00:00Z",
+    "author": "your-email@company.com",
+    "timestamp": "2026-03-07T12:00:00Z",
     "governance": "ATLAS-GATE-v2"
   },
   "scope_and_constraints": {
-    "objective": "Plain English objective describing what this plan does (min 30 chars, no code symbols, no ambiguous language like 'may', 'should', 'optional')",
+    "objective": "Plain English description of what this plan accomplishes",
     "affected_files": [
-      "path/to/file1: Brief description of what changes",
-      "path/to/file2: Brief description of what changes"
+      "src/file1.js",
+      "src/file2.js",
+      "tests/test.js"
     ],
     "out_of_scope": [
-      "What this plan does NOT do"
+      "What this plan explicitly does NOT include"
     ],
     "constraints": [
-      "MUST enforce production-ready code",
-      "MUST NOT modify files outside path_allowlist",
-      "MUST verify all tests pass"
+      "MUST follow these rules",
+      "MUST NOT violate these rules",
+      "MUST use this technology",
+      "MUST NOT expose secrets"
     ]
   },
   "phase_definitions": [
     {
-      "phase_id": "PHASE_NAME",
-      "objective": "Plain English objective for this phase (no code symbols)",
+      "phase_id": "PHASE_001_CREATE_MODULE",
+      "objective": "Create core module with main functionality",
       "allowed_operations": [
         "write_file",
-        "read_file",
-        "verify_workspace_integrity"
+        "read_file"
       ],
       "forbidden_operations": [
         "delete_file",
-        "execute_command"
+        "execute_shell"
       ],
       "required_intent_artifacts": [
-        "path/to/file.intent.md"
+        "src/file1.js.intent.md",
+        "src/file2.js.intent.md"
       ],
       "verification_commands": [
-        "npm test",
-        "npm run lint"
+        "npm run lint src/",
+        "npm test -- tests/test.js"
       ],
       "expected_outcomes": [
-        "File created at path/to/file",
+        "Module exports required functions",
         "All tests pass",
-        "No lint errors"
+        "No linting errors"
       ],
       "failure_stop_conditions": [
-        "npm test fails",
-        "File not created",
-        "Lint errors detected"
+        "Tests fail or timeout",
+        "Linting errors found",
+        "Code contains TODO or stub"
       ]
     }
   ],
   "path_allowlist": [
-    "src/",
-    "tests/",
-    "docs/"
+    "src/file1.js",
+    "src/file2.js",
+    "tests/test.js"
   ],
   "verification_gates": [
-    "All files in path_allowlist were modified or created",
-    "No files outside path_allowlist were touched",
-    "All verification_commands passed",
-    "All expected_outcomes are observable",
-    "Plan signature is valid"
+    "GATE_SYNTAX: All files parse without errors",
+    "GATE_LINT: ESLint passes with 0 warnings",
+    "GATE_TEST: All tests pass 100%",
+    "GATE_COVERAGE: Coverage >= 95%"
   ],
   "forbidden_actions": [
-    "MUST NOT modify files outside path_allowlist",
-    "MUST NOT use direct filesystem access (use MCP tools only)",
-    "MUST NOT execute arbitrary commands",
-    "MUST NOT modify git history",
-    "MUST NOT access .env, .ssh, .aws, or other credential files"
+    "Modifying files outside path_allowlist",
+    "Writing code with TODO or FIXME",
+    "Using @ts-ignore or @ts-nocheck",
+    "Returning null or undefined",
+    "Creating empty functions or catch blocks"
   ],
   "rollback_failure_policy": {
     "automatic_rollback_triggers": [
-      "verification_commands fail",
-      "expected_outcomes not observable",
-      "files created outside path_allowlist"
+      "Any verification command fails",
+      "Tests fail or timeout",
+      "Code quality metrics fail",
+      "Stub code detected"
     ],
     "rollback_procedure": [
-      "Delete files created in reverse order of creation",
-      "Restore from backup if available",
-      "Log rollback to audit trail"
+      "Delete: src/file1.js",
+      "Delete: src/file2.js",
+      "Delete: tests/test.js",
+      "Restore: git checkout HEAD -- src/ tests/"
     ],
     "recovery_steps": [
-      "Notify human operator of failure with full context",
-      "Provide audit trail showing what was executed",
-      "Suggest root cause and remediation"
+      "Review audit-log.jsonl for failure details",
+      "Fix the failing code or tests",
+      "Ensure no TODO or stub code",
+      "Re-run linting locally before resubmitting"
     ]
   }
 }

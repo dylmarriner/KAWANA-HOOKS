@@ -1,0 +1,100 @@
+{
+  "atlas_gate_plan_signature": "MEUCIQCq08mAqV2Zb_LL-HJ1EOk7IjoQA9CP6iztjccrfA0GvwIgDxuPITtrh82D-bwuA2AuTu3Vj4m75HgegjSYI5SxwnQ",
+  "role": "ANTIGRAVITY",
+  "status": "APPROVED",
+  "plan_metadata": {
+    "plan_id": "GITHUB_PUSH_20260315_V1",
+    "version": "1.0.0",
+    "author": "antigravity@internal.ai",
+    "timestamp": "2026-03-15T04:20:00Z",
+    "governance": "ATLAS-GATE-v2"
+  },
+  "scope_and_constraints": {
+    "objective": "Synchronize local workspace changes and audit logs with GitHub",
+    "affected_files": [
+      ".atlas-gate/audit.log",
+      "audit-log.jsonl"
+    ],
+    "out_of_scope": [
+      "Modifying any product logic",
+      "Creating new features"
+    ],
+    "constraints": [
+      "MUST maintain ATLAS-GATE v2 integrity",
+      "MUST NOT leave unstaged changes in the target repository",
+      "MUST use binary language for requirements"
+    ]
+  },
+  "phase_definitions": [
+    {
+      "phase_id": "PHASE_001_VERIFY_INTEGRITY",
+      "objective": "Ensure workspace integrity before synchronization",
+      "allowed_operations": [
+        "verify_workspace_integrity",
+        "read_file"
+      ],
+      "forbidden_operations": [
+        "write_file",
+        "commit_phase"
+      ],
+      "required_intent_artifacts": [],
+      "verification_commands": [
+        "git status"
+      ],
+      "expected_outcomes": [
+        "Workspace integrity is verified"
+      ],
+      "failure_stop_conditions": [
+        "Integrity check fails"
+      ]
+    },
+    {
+      "phase_id": "PHASE_002_COMMIT_AND_PUSH",
+      "objective": "Stage, commit, and push pending changes to GitHub via canonical commit_phase.",
+      "allowed_operations": [
+        "commit_phase",
+        "read_audit_log"
+      ],
+      "forbidden_operations": [
+        "write_file",
+        "lint_plan"
+      ],
+      "required_intent_artifacts": [],
+      "verification_commands": [
+        "git branch -vv"
+      ],
+      "expected_outcomes": [
+        "Changes are staged, committed, and pushed to origin/main"
+      ],
+      "failure_stop_conditions": [
+        "commit_phase tool fails"
+      ]
+    }
+  ],
+  "path_allowlist": [
+    ".atlas-gate/audit.log",
+    "audit-log.jsonl"
+  ],
+  "verification_gates": [
+    "GATE_INTEGRITY: Workspace integrity verified",
+    "GATE_SYNC: Local branch matches remote"
+  ],
+  "forbidden_actions": [
+    "MUST NOT modify files outside path_allowlist",
+    "MUST NOT use force push"
+  ],
+  "rollback_failure_policy": {
+    "automatic_rollback_triggers": [
+      "Any phase fails",
+      "Verification gates not met"
+    ],
+    "rollback_procedure": [
+      "git reset --soft HEAD~1",
+      "git restore --staged ."
+    ],
+    "recovery_steps": [
+      "Identify cause of push failure",
+      "Notify operator with audit details"
+    ]
+  }
+}
