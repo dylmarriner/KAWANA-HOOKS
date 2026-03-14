@@ -1,0 +1,121 @@
+{
+  "atlas_gate_plan_signature": "MEQCIEMVLntMgkaNAvM8x9qE2gIXlFbfV6IxC4HAt0KL0cN5AiAsnSVwDDcB1Wb04oZeH8_3Ns_iwduIS3RIoSUUC49-KQ",
+  "role": "ANTIGRAVITY",
+  "status": "APPROVED",
+  "plan_metadata": {
+    "plan_id": "PUSH_TO_GITHUB_CLEANUP",
+    "version": "1.0.0",
+    "author": "antigravity-agent@google.com",
+    "timestamp": "2026-03-14T15:30:00Z",
+    "governance": "ATLAS-GATE-v2"
+  },
+  "scope_and_constraints": {
+    "objective": "Add .gitignore, stage status report/verification script, and push to origin/main",
+    "affected_files": [
+      ".gitignore",
+      "WINDSURF_HOOKS_STATUS_REPORT.md",
+      "test_hooks_verification.sh"
+    ],
+    "out_of_scope": [
+      "Modifying any hook logic",
+      "Changing policy.json"
+    ],
+    "constraints": [
+      "MUST use .gitignore to block __pycache__",
+      "MUST use GitKraken MCP tools for git operations",
+      "MUST NOT push untracked nested .git directories"
+    ]
+  },
+  "phase_definitions": [
+    {
+      "phase_id": "PHASE_001_CLEANUP",
+      "objective": "Create .gitignore and verify local state",
+      "allowed_operations": [
+        "write_file",
+        "read_file",
+        "mcp_GitKraken_git_status"
+      ],
+      "forbidden_operations": [
+        "execute_shell"
+      ],
+      "required_intent_artifacts": [
+        ".gitignore.intent.md"
+      ],
+      "verification_commands": [
+        "git status"
+      ],
+      "expected_outcomes": [
+        ".gitignore exists and blocks __pycache__"
+      ],
+      "failure_stop_conditions": [
+        "__pycache__ still visible in git status"
+      ]
+    },
+    {
+      "phase_id": "PHASE_002_STAGING",
+      "objective": "Stage and commit changes",
+      "allowed_operations": [
+        "mcp_GitKraken_git_add_or_commit"
+      ],
+      "forbidden_operations": [
+        "execute_shell"
+      ],
+      "required_intent_artifacts": [],
+      "verification_commands": [
+        "git status"
+      ],
+      "expected_outcomes": [
+        "Changes staged and committed"
+      ],
+      "failure_stop_conditions": [
+        "Commit fails"
+      ]
+    },
+    {
+      "phase_id": "PHASE_003_PUSH",
+      "objective": "Push to origin/main",
+      "allowed_operations": [
+        "mcp_GitKraken_git_push"
+      ],
+      "forbidden_operations": [
+        "execute_shell"
+      ],
+      "required_intent_artifacts": [],
+      "verification_commands": [
+        "git push --dry-run"
+      ],
+      "expected_outcomes": [
+        "Push successful"
+      ],
+      "failure_stop_conditions": [
+        "Push fails"
+      ]
+    }
+  ],
+  "path_allowlist": [
+    ".gitignore",
+    "WINDSURF_HOOKS_STATUS_REPORT.md",
+    "test_hooks_verification.sh"
+  ],
+  "verification_gates": [
+    "GATE_CLEANUP: __pycache__ is ignored",
+    "GATE_PUSH: Push command returns success"
+  ],
+  "forbidden_actions": [
+    "Adding .pyc files",
+    "Deleting existing hooks"
+  ],
+  "rollback_failure_policy": {
+    "automatic_rollback_triggers": [
+      "Any verification command fails"
+    ],
+    "rollback_procedure": [
+      "git reset --hard HEAD~1",
+      "rm .gitignore"
+    ],
+    "recovery_steps": [
+      "Check remote status",
+      "Fix .gitignore patterns"
+    ]
+  }
+}
