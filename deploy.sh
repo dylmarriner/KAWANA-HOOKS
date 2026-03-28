@@ -20,6 +20,7 @@ WINDSURF_HOOKS_SRC="${REPO_DIR}/windsurf-hooks"
 ANTIGRAVITY_HOOKS_SRC="${REPO_DIR}/antigravity-hooks"
 WINDSURF_SRC="${REPO_DIR}/windsurf"
 ANTIGRAVITY_SRC="${REPO_DIR}/antigravity"
+IMPORTED_SKILLS_SRC="${REPO_DIR}/imported-skills"
 
 WINDSURF_HOOKS_DEST1="/usr/local/share/windsurf-hooks"
 WINDSURF_HOOKS_DEST2="/root/.codeium/hooks"
@@ -114,6 +115,65 @@ verify_deployment() {
     log_info "Verification passed for $dest"
 }
 
+count_skill_dirs() {
+    local skills_dir="$1"
+    if [[ ! -d "$skills_dir" ]]; then
+        echo 0
+        return 0
+    fi
+
+    find "$skills_dir" -mindepth 1 -maxdepth 1 -type d | while read -r skill_dir; do
+        [[ -f "$skill_dir/SKILL.md" ]] || continue
+        echo "$skill_dir"
+    done | wc -l
+}
+
+integrate_skill_source_into_target() {
+    local source_skills_dir="$1"
+    local target_skills_dir="$2"
+    local source_label="$3"
+
+    if [[ ! -d "$source_skills_dir" ]]; then
+        log_warn "Skill source not found, skipping ${source_label}: $source_skills_dir"
+        return 0
+    fi
+
+    if [[ ! -d "$target_skills_dir" ]]; then
+        log_error "Skill target not found: $target_skills_dir"
+        return 1
+    fi
+
+    log_info "Integrating ${source_label} skills into ${target_skills_dir}"
+
+    local copied=0
+    local updated=0
+    local skill_dir
+    for skill_dir in "$source_skills_dir"/*; do
+        [[ -d "$skill_dir" ]] || continue
+
+        local skill_name
+        skill_name="$(basename "$skill_dir")"
+        case "$skill_name" in dist|src|node_modules|__pycache__) continue ;; esac
+        [[ -f "$skill_dir/SKILL.md" ]] || continue
+
+        local dest_dir="${target_skills_dir}/${skill_name}"
+        if [[ -d "$dest_dir" ]]; then
+            cp -r "$skill_dir/." "$dest_dir/"
+            updated=$((updated + 1))
+        else
+            cp -r "$skill_dir" "$dest_dir"
+            copied=$((copied + 1))
+        fi
+    done
+
+    find "$target_skills_dir" -type d -exec chmod "$DIR_PERMS" {} \;
+    find "$target_skills_dir" -type f -exec chmod "$FILE_PERMS" {} \;
+    find "$target_skills_dir" -type f -name "*.py" -exec chmod "$HOOK_PERMS" {} \;
+    chown -R "$OWNER" "$target_skills_dir"
+
+    log_info "${source_label} skill integration complete (new: $copied, updated: $updated)"
+}
+
 integrate_antigravity_skills_into_windsurf() {
     local antigravity_skills_src="${ANTIGRAVITY_SRC}/skills"
     local windsurf_skills_dest="${WINDSURF_DEST}/skills"
@@ -160,25 +220,40 @@ integrate_antigravity_skills_into_windsurf() {
     log_info "Antigravity skill integration complete (copied: $copied, skipped existing: $skipped)"
 }
 
-verify_skill_counts() {
-    local antigravity_count
-    local windsurf_repo_count
-    local windsurf_system_count
-    local expected_windsurf_count
+integrate_windsurf_skills_into_antigravity() {
+    local windsurf_skills_src="${WINDSURF_DEST}/skills"
+    local antigravity_skills_dest="${ANTIGRAVITY_DEST}/skills"
 
-    antigravity_count=$(find "${ANTIGRAVITY_DEST}/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)
-    windsurf_repo_count=$(find "${WINDSURF_SRC}/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)
-    windsurf_system_count=$(find "${WINDSURF_DEST}/skills" -mindepth 1 -maxdepth 1 -type d | wc -l)
-    expected_windsurf_count=$((antigravity_count + windsurf_repo_count))
-
-    log_info "Skill counts => antigravity: ${antigravity_count}, windsurf repo-local: ${windsurf_repo_count}, windsurf system: ${windsurf_system_count}"
-
-    if [[ "$windsurf_system_count" -ne "$expected_windsurf_count" ]]; then
-        log_warn "Windsurf skill count mismatch. Expected ${expected_windsurf_count} (antigravity + windsurf repo), got ${windsurf_system_count}"
+    if [[ ! -d "$windsurf_skills_src" ]]; then
+        log_error "Windsurf skills source not found: $windsurf_skills_src"
         return 1
     fi
 
-    log_info "Windsurf skill count verified (${windsurf_system_count})"
+    if [[ ! -d "$antigravity_skills_dest" ]]; then
+        log_error "Antigravity skills destination not found: $antigravity_skills_dest"
+        return 1
+    fi
+
+    integrate_skill_source_into_target "$windsurf_skills_src" "$antigravity_skills_dest" "Windsurf"
+}
+
+verify_skill_counts() {
+    local antigravity_count
+    local windsurf_system_count
+    local imported_repo_count
+
+    antigravity_count=$(count_skill_dirs "${ANTIGRAVITY_DEST}/skills")
+    windsurf_system_count=$(count_skill_dirs "${WINDSURF_DEST}/skills")
+    imported_repo_count=$(count_skill_dirs "${IMPORTED_SKILLS_SRC}")
+
+    log_info "Skill counts => imported repo: ${imported_repo_count}, windsurf system: ${windsurf_system_count}, antigravity system: ${antigravity_count}"
+
+    if [[ "$windsurf_system_count" -ne "$antigravity_count" ]]; then
+        log_warn "Skill count mismatch between Windsurf and Antigravity. windsurf=${windsurf_system_count}, antigravity=${antigravity_count}"
+        return 1
+    fi
+
+    log_info "Unified skill count verified (${windsurf_system_count})"
 }
 
 merge_windsurf_manifest_with_antigravity() {
@@ -539,18 +614,24 @@ main() {
     # Deploy antigravity
     deploy_directory "$ANTIGRAVITY_SRC" "$ANTIGRAVITY_DEST"
 
+    # Integrate harvested/imported third-party skills into both system trees first
+    integrate_skill_source_into_target "$IMPORTED_SKILLS_SRC" "${WINDSURF_DEST}/skills" "Imported external"
+    integrate_skill_source_into_target "$IMPORTED_SKILLS_SRC" "${ANTIGRAVITY_DEST}/skills" "Imported external"
+
     # Setup user environment templates
     setup_user_environment
+
+    # Integrate Antigravity skills into Windsurf skill namespace
+    integrate_antigravity_skills_into_windsurf
+
+    # Mirror the full Windsurf skill surface back into Antigravity so both trees contain every skill
+    integrate_windsurf_skills_into_antigravity
 
     # Deploy Antigravity skills + rules to Gemini-native global config paths
     deploy_gemini_global
 
     # Deploy user-level config (skills, workflows, rules) for Windsurf natively
     deploy_windsurf_user
-
-
-    # Integrate Antigravity skills into Windsurf skill namespace
-    integrate_antigravity_skills_into_windsurf
 
     # Merge manifest for combined Windsurf + Antigravity skill surface
     merge_windsurf_manifest_with_antigravity

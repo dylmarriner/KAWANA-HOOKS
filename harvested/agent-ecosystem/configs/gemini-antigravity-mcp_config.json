@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "atlas-gate-antigravity": {
+      "command": "/bin/bash",
+      "args": [
+        "-lc",
+        "cd /home/kubuntux/Documents/ATLAS-GATE-MCP && exec /usr/local/bin/node /home/kubuntux/Documents/ATLAS-GATE-MCP/bin/ATLAS-GATE-MCP-antigravity.js"
+      ],
+      "type": "stdio",
+      "disabled": false,
+      "env": {
+        "HOST": "127.0.0.1"
+      },
+      "autoApprove": []
+    },
+    "GitKraken": {
+      "args": [
+        "mcp",
+        "--host=antigravity",
+        "--source=gitlens",
+        "--scheme=antigravity"
+      ],
+      "command": "/home/kubuntux/.config/Antigravity/User/globalStorage/eamodio.gitlens/gk",
+      "type": "stdio"
+    }
+  }
+}

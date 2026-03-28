@@ -1,0 +1,104 @@
+{
+  "atlas_gate_plan_signature": "MEUCIEqrbPXvaueLoqfcqD2wE0IJX3rn7ZBaSCBZkdDiqH9vAiEAhN9gXqwhLK4Z7LinZyXv8Po1syeyJJkE3iu6vWncSJk",
+  "role": "ANTIGRAVITY",
+  "status": "APPROVED",
+  "plan_metadata": {
+    "plan_id": "GITHUB_PUSH_20260328_V1",
+    "version": "1.0.0",
+    "author": "antigravity@internal.ai",
+    "timestamp": "2026-03-28T03:05:00Z",
+    "governance": "ATLAS-GATE-v2"
+  },
+  "scope_and_constraints": {
+    "objective": "Synchronize modified deploy.sh and untracked agent skills (harvested, imported-skills) with GitHub origin/main.",
+    "affected_files": [
+      "deploy.sh",
+      "harvested/",
+      "imported-skills/"
+    ],
+    "out_of_scope": [
+      ".kilocode/",
+      "Modifying any other source logic"
+    ],
+    "constraints": [
+      "MUST follow ATLAS-GATE v2 planning standards",
+      "MUST stage and commit all modified and requested untracked files",
+      "MUST NOT use force push",
+      "SHALL verify workspace integrity before push"
+    ]
+  },
+  "phase_definitions": [
+    {
+      "phase_id": "PHASE_001_VERIFY",
+      "objective": "Verify workspace integrity and script syntax",
+      "allowed_operations": [
+        "verify_workspace_integrity",
+        "read_file"
+      ],
+      "forbidden_operations": [
+        "write_file"
+      ],
+      "required_intent_artifacts": [],
+      "verification_commands": [
+        "bash -n deploy.sh",
+        "git status"
+      ],
+      "expected_outcomes": [
+        "No syntax errors in deploy.sh",
+        "Workspace integrity verified"
+      ],
+      "failure_stop_conditions": [
+        "Integrity check fails",
+        "Syntax error found"
+      ]
+    },
+    {
+      "phase_id": "PHASE_002_PUSH",
+      "objective": "Stage, commit and push changes to GitHub",
+      "allowed_operations": [
+        "mcp_GitKraken_git_add_or_commit",
+        "mcp_GitKraken_git_push"
+      ],
+      "forbidden_operations": [
+        "write_file",
+        "delete_file"
+      ],
+      "required_intent_artifacts": [],
+      "verification_commands": [
+        "git log -1"
+      ],
+      "expected_outcomes": [
+        "Changes pushed to remote"
+      ],
+      "failure_stop_conditions": [
+        "Git command fails"
+      ]
+    }
+  ],
+  "path_allowlist": [
+    "deploy.sh",
+    "harvested/",
+    "imported-skills/"
+  ],
+  "verification_gates": [
+    "GATE_INTEGRITY: Workspace integrity verified",
+    "GATE_CLEAN_STATUS: Status corresponds to plan scope"
+  ],
+  "forbidden_actions": [
+    "MUST NOT push .kilocode directory",
+    "MUST NOT modify files outside path_allowlist"
+  ],
+  "rollback_failure_policy": {
+    "automatic_rollback_triggers": [
+      "Git push fails",
+      "Verification after commit fails"
+    ],
+    "rollback_procedure": [
+      "git reset --hard origin/main"
+    ],
+    "recovery_steps": [
+      "Investigate network or permission issues",
+      "Check for remote conflicts"
+    ]
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "sources": {
+    "agents_home": {
+      "path": "/home/kubuntux/.agents",
+      "skill_count": 612,
+      "counts": {
+        "SKILL.md": 612
+      },
+      "notes": "Large general-purpose skill library discovered under home directory. Representative files copied into docs/."
+    },
+    "codeium_windsurf": {
+      "path": "/home/kubuntux/.codeium/windsurf",
+      "skill_count": 11,
+      "counts": {
+        "hooks.json": 1,
+        "mcp_config.json": 1,
+        "SKILL.md": 11
+      },
+      "imported": [
+        "configs/codeium-windsurf-mcp_config.json",
+        "configs/codeium-windsurf-hooks.json",
+        "indexes/codeium-windsurf-skills.txt"
+      ]
+    },
+    "gemini_antigravity": {
+      "path": "/home/kubuntux/.gemini/antigravity",
+      "skill_count": 18,
+      "counts": {
+        "mcp_config.json": 1,
+        "SKILL.md": 18
+      },
+      "imported": [
+        "configs/gemini-antigravity-mcp_config.json",
+        "indexes/gemini-antigravity-skills.txt"
+      ]
+    },
+    "openclaw": {
+      "path": "/home/kubuntux/openclaw",
+      "skill_count": 52,
+      "counts": {
+        "AGENTS.md": 1,
+        "SKILL.md": 52
+      },
+      "imported": [
+        "docs/openclaw-AGENTS.md",
+        "indexes/openclaw-skills.txt"
+      ]
+    },
+    "antigravity_memory": {
+      "path": "/home/kubuntux/.antigravity_memory",
+      "counts": {
+        "AGENTS.md": 1
+      },
+      "imported": [
+        "docs/antigravity-memory-AGENTS.md"
+      ]
+    }
+  }
+}

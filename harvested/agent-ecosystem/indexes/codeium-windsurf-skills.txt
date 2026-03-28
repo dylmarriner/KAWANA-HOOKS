@@ -1,0 +1,11 @@
+audit-first-commentary
+debuggable-by-default
+incident-triage-and-rca
+kaiza-mcp-ops
+no-placeholders-production-code
+observability-pack-implementer
+refactor-with-safety
+release-readiness
+repo-understanding
+secure-by-default
+test-engineering-suite

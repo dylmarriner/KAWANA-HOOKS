@@ -1,0 +1,18 @@
+{
+  "mediaType": "application/vnd.dev.sigstore.bundle+json;version=0.3",
+  "verificationMaterial": {
+    "publicKey": {
+      "hint": "atlas-gate-local-key",
+      "rawBytes": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEC5b8ZDiLbfu5I/kT0K8zmWlbg0Iq\n0YGdLCaduXpvtlxL1ilXCATiEsGlKQXmJr5M5bnRAM8+iQYciHcIjg+L8g==\n-----END PUBLIC KEY-----\n"
+    },
+    "tlogEntries": [],
+    "timestampVerificationData": null
+  },
+  "messageSignature": {
+    "messageDigest": {
+      "algorithm": "SHA2_256",
+      "digest": "hHCnnT7URJoyC/SBKN1atYX0p+XXtsRgcSJUoA6/3SE="
+    },
+    "signature": "MEUCIEqrbPXvaueLoqfcqD2wE0IJX3rn7ZBaSCBZkdDiqH9vAiEAhN9gXqwhLK4Z7LinZyXv8Po1syeyJJkE3iu6vWncSJk="
+  }
+}

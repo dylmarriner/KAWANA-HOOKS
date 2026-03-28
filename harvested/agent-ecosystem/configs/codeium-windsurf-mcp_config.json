@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "GitKraken": {
+      "args": [
+        "mcp",
+        "--host=windsurf",
+        "--source=gitlens",
+        "--scheme=windsurf"
+      ],
+      "command": "/home/kubuntux/.config/Windsurf/User/globalStorage/eamodio.gitlens/gk"
+    },
+    "atlas-gate-windsurf": {
+      "command": "node",
+      "args": [
+        "/home/kubuntux/Documents/ATLAS-GATE-MCP/bin/ATLAS-GATE-MCP-windsurf.js"
+      ],
+      "type": "stdio",
+      "disabled": false,
+      "env": {
+        "HOST": "127.0.0.1"
+      }
+    }
+  }
+}
