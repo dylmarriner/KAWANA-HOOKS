@@ -78,6 +78,19 @@ def extract_tool_args(payload: Dict[str, Any]) -> Dict[str, Any]:
     return args if isinstance(args, dict) else {}
 
 
+def has_tool_context(payload: Dict[str, Any]) -> bool:
+    """Return True when the payload actually looks like a tool invocation.
+
+    Windsurf may occasionally invoke hook plumbing without a fully populated
+    MCP tool payload. In that case we should not hard-block the session just
+    because metadata is absent.
+    """
+    return any(
+        key in payload
+        for key in ("tool_name", "name", "tool", "params", "tool_info", "arguments", "parameters")
+    )
+
+
 def load_policy() -> Dict[str, Any]:
     """Load policy from disk."""
     try:
@@ -212,6 +225,9 @@ def main():
     tool_params = extract_tool_args(payload)
     
     if not tool_name:
+        if not has_tool_context(payload):
+            # Nothing tool-specific to validate; avoid false-positive blocking.
+            sys.exit(0)
         block("Tool name not provided")
     
     # If code quality mode is enabled with direct writes allowed,

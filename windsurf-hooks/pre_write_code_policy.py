@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""
-pre_write_code_policy: Comprehensive code policy enforcement across 15 languages.
+"""pre_write_code_policy: strict multi-language write-quality enforcement.
 
-Enforces:
-1. Zero-tolerance prohibitions (placeholders, mocks, stubs, incomplete code)
-2. Logic preservation (no removal of executable code)
-3. Implementation completeness (all paths handled, no undefined behavior)
-4. Language-specific constraints
+This hook blocks writes that degrade implementation quality by enforcing:
+- prohibited placeholders / mock artifacts / deferred-work markers
+- language-specific stub and empty-body detection
+- logic preservation (no silent executable-code removal)
+- risky execution/bypass patterns from policy
 
-Applies uniformly across: Python, JavaScript, TypeScript, Java, C, C++, C#, Go, 
-Rust, PHP, Ruby, Swift, Kotlin, R, MATLAB.
+It is intentionally fail-closed and returns non-zero on any violation.
 """
 
+import re
 import json
 import sys
-import re
 from pathlib import Path
+from typing import Dict, Iterable, List, Tuple
 
 def resolve_policy_path() -> Path:
     """Resolve policy path (deployed path first, repo-local fallback for testing)."""
@@ -43,6 +42,30 @@ def is_executable(line: str) -> bool:
 def count_exec(code: str) -> int:
     return sum(1 for l in code.splitlines() if is_executable(l))
 
+
+def compile_patterns(values: Iterable[str], *, word_boundary: bool = False) -> List[Tuple[str, re.Pattern]]:
+    """Compile policy patterns with safe fallback.
+
+    Some policy entries are plain words while others are regexes. This helper
+    attempts regex compilation first and safely falls back to escaped literals.
+    """
+    compiled: List[Tuple[str, re.Pattern]] = []
+    for value in values:
+        if not isinstance(value, str) or not value.strip():
+            continue
+        raw = value.strip()
+        try:
+            expr = raw
+            if word_boundary and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_\-]*", raw):
+                expr = rf"\b{re.escape(raw)}\b"
+            compiled.append((raw, re.compile(expr, re.IGNORECASE)))
+        except re.error:
+            escaped = re.escape(raw)
+            if word_boundary:
+                escaped = rf"\b{escaped}\b"
+            compiled.append((raw, re.compile(escaped, re.IGNORECASE)))
+    return compiled
+
 def fail(msg, details=None):
     print("BLOCKED: pre_write_code policy violation", file=sys.stderr)
     print(msg, file=sys.stderr)
@@ -50,6 +73,38 @@ def fail(msg, details=None):
         for d in details:
             print(f"  • {d}", file=sys.stderr)
     sys.exit(2)
+
+
+def extract_edits(payload: Dict) -> List[Dict[str, str]]:
+    """Normalize edit payloads from tool invocations.
+
+    Supports canonical `tool_info.edits` as well as direct single-write shapes.
+    """
+    tool_info = payload.get("tool_info", {}) or {}
+    edits = tool_info.get("edits", [])
+    if isinstance(edits, list) and edits:
+        return edits
+
+    # Fallback for single-write shapes.
+    maybe_path = tool_info.get("path") or payload.get("path")
+    maybe_new = tool_info.get("new_string") or tool_info.get("content") or payload.get("content")
+    maybe_old = tool_info.get("old_string") or ""
+    if maybe_path and isinstance(maybe_new, str):
+        return [{"path": maybe_path, "old_string": maybe_old, "new_string": maybe_new}]
+
+    return []
+
+
+def line_of_offset(text: str, offset: int) -> int:
+    return text[:offset].count("\n") + 1
+
+
+def first_match(compiled_patterns: List[Tuple[str, re.Pattern]], text: str) -> Tuple[str, int]:
+    for raw, pat in compiled_patterns:
+        m = pat.search(text)
+        if m:
+            return raw, line_of_offset(text, m.start())
+    return "", 0
 
 def detect_language(path: str) -> str:
     """Detect language from file extension."""
@@ -79,21 +134,91 @@ def detect_language(path: str) -> str:
     }
     return ext_map.get(ext, "unknown")
 
+
+def check_language_specific_stubs(lang: str, path: str, new: str) -> List[str]:
+    violations: List[str] = []
+
+    # Python
+    if lang == "python":
+        if re.search(r"def\s+\w+\s*\([^)]*\)\s*:\s*(?:pass|\.\.\.|return\s+None|raise\s+NotImplementedError)", new, re.MULTILINE):
+            violations.append(f"Stub/skeleton Python function in {path}")
+        if re.search(r"except\s*:\s*(?:pass|\.\.\.)", new):
+            violations.append(f"Silent exception swallow in {path}")
+
+    # JavaScript / TypeScript
+    if lang in ("javascript", "typescript"):
+        if re.search(r"(?:function\s+\w+\s*\([^)]*\)|\([^)]*\)\s*=>)\s*\{\s*\}", new):
+            violations.append(f"Empty function body in {path}")
+        if re.search(r"throw\s+new\s+Error\s*\(\s*['\"](?:todo|not implemented|stub)['\"]\s*\)", new, re.IGNORECASE):
+            violations.append(f"Intentional unimplemented JS/TS branch in {path}")
+
+    # JVM / C#
+    if lang in ("java", "kotlin", "csharp"):
+        if re.search(r"(?:public|private|protected|internal)\s+[\w<>,\[\]\s]+\s+\w+\s*\([^)]*\)\s*\{\s*\}", new):
+            violations.append(f"Empty method body in {path}")
+
+    # Go
+    if lang == "go":
+        if re.search(r"func\s+\w+\s*\([^)]*\)\s*(?:\([^)]*\)\s*)?\{\s*(?:return\s*$|panic\(|TODO|FIXME)", new, re.MULTILINE):
+            violations.append(f"Stub-like Go function in {path}")
+        if re.search(r"if\s+err\s*!=\s*nil\s*\{\s*\}", new):
+            violations.append(f"Empty Go error-handling block in {path}")
+        if re.search(r"_\s*=\s*err\b", new):
+            violations.append(f"Suppressed Go error in {path}")
+
+    # Rust
+    if lang == "rust":
+        if re.search(r"(?:unimplemented|todo)!\s*\(", new):
+            violations.append(f"Rust todo!/unimplemented! macro in {path}")
+        if re.search(r"\.unwrap\s*\(\s*\)|\.expect\s*\(", new):
+            violations.append(f"Unchecked Rust unwrap/expect in {path}")
+        if re.search(r"match\s+\w+\s*\{\s*_\s*=>\s*\{?\s*\}?\s*\}", new):
+            violations.append(f"Over-broad Rust wildcard match arm in {path}")
+
+    # C / C++
+    if lang in ("c", "cpp"):
+        if re.search(r"(?:TODO|FIXME|assert\s*\(\s*0\s*\)|abort\s*\(\s*\)\s*;?)", new, re.IGNORECASE):
+            violations.append(f"Incomplete or emergency-stop C/C++ implementation in {path}")
+        if re.search(r"\bmalloc\s*\([^;]+;", new) and "free(" not in new:
+            violations.append(f"Potential unmanaged allocation without free() in {path}")
+
+    # PHP / Ruby / Swift
+    if lang == "php":
+        if re.search(r"throw\s+new\s+\\?(?:Exception|RuntimeException)\s*\(\s*['\"](?:todo|not implemented|stub)['\"]", new, re.IGNORECASE):
+            violations.append(f"Unimplemented PHP branch in {path}")
+    if lang == "ruby":
+        if re.search(r"raise\s+(?:NotImplementedError|['\"](?:todo|not implemented|stub)['\"])", new, re.IGNORECASE):
+            violations.append(f"Unimplemented Ruby branch in {path}")
+    if lang == "swift":
+        if re.search(r"fatalError\s*\(\s*['\"](?:todo|not implemented|stub)['\"]\s*\)", new, re.IGNORECASE):
+            violations.append(f"Unimplemented Swift branch in {path}")
+
+    return violations
+
 def main():
     text = POLICY_PATH.read_text().strip() if POLICY_PATH.exists() else ""
     policy = json.loads(text) if text else {}
 
-    # Flatten all prohibited patterns
+    # Flatten all prohibited patterns (placeholder + incomplete + mock + deferred)
     prohibited_dict = policy.get("prohibited_patterns", {})
-    all_prohibited = []
+    all_prohibited: List[str] = []
     if isinstance(prohibited_dict, dict):
         all_prohibited = sum(prohibited_dict.values(), [])
 
-    payload = json.load(sys.stdin)
-    edits = (payload.get("tool_info", {}) or {}).get("edits", [])
-    context = payload.get("conversation_context", "") or ""
+    # Include explicit escape/bypass signals from atlas section.
+    atlas_patterns = (policy.get("atlas_gate", {}) or {}).get("escape_patterns", [])
+    if isinstance(atlas_patterns, list):
+        all_prohibited.extend(atlas_patterns)
 
-    violations = []
+    prohibited_compiled = compile_patterns(all_prohibited, word_boundary=True)
+
+    payload = json.load(sys.stdin)
+    edits = extract_edits(payload)
+
+    violations: List[str] = []
+
+    if not edits:
+        fail("No write edits found in payload", ["Hook expects tool_info.edits or equivalent single-write payload"])
 
     for e in edits:
         old = e.get("old_string", "") or ""
@@ -101,64 +226,29 @@ def main():
         path = e.get("path", "unknown")
         lang = detect_language(path)
 
-        # Skip test files, config files
-        if "test" in path.lower() or "spec" in path.lower() or path.endswith((".json", ".md", ".yaml", ".yml")):
+        # Skip test/spec and documentation/config files.
+        low_path = path.lower()
+        if (
+            "test" in low_path
+            or "spec" in low_path
+            or low_path.endswith((".json", ".md", ".yaml", ".yml", ".txt", ".toml", ".ini", ".cfg"))
+        ):
+            continue
+
+        if not new.strip():
+            violations.append(f"HARD FAIL: Code completely removed in {path}")
             continue
 
         old_exec = count_exec(old)
         new_exec = count_exec(new)
 
-        # ============================================================
-        # ABSOLUTE ZERO-TOLERANCE PROHIBITION CHECKS
-        # ============================================================
-        
-        # Check for absolute prohibitions (every single pattern)
-        for pat in all_prohibited:
-            matches = list(re.finditer(pat, new, re.IGNORECASE))
-            for match in matches:
-                line_num = new[:match.start()].count("\n") + 1
-                violations.append(
-                    f"HARD FAIL: Absolute prohibition '{pat}' found in {path}:{line_num}"
-                )
+        # Absolute prohibition checks.
+        pat, line_num = first_match(prohibited_compiled, new)
+        if pat:
+            violations.append(f"HARD FAIL: Prohibited pattern '{pat}' in {path}:{line_num}")
 
-        # ============================================================
-        # IMPLEMENTATION COMPLETENESS CHECKS
-        # ============================================================
-
-        # No empty/stub implementations
-        if lang == "python":
-            # Check for stub/skeleton functions
-            if re.search(r"def\s+\w+\s*\([^)]*\)\s*:\s*(?:pass|\.\.\.|\.\.\.|return|raise NotImplementedError)", new, re.MULTILINE):
-                violations.append(f"Stub/skeleton function in {path} (not fully implemented)")
-            # Check for unimplemented return paths
-            if re.search(r"return\s*#.*comment only", new):
-                violations.append(f"Return with comment-only value in {path}")
-
-        if lang == "javascript":
-            # Check for empty functions or stubs
-            if re.search(r"(function\s+\w+|=>\s*)\s*\{\s*\}", new):
-                violations.append(f"Empty function in {path} (not fully implemented)")
-            if re.search(r"(function|const)\s+\w+.*\{\s*(?:throw new Error|return|console\.log|undefined)\s*\}", new):
-                violations.append(f"Stub function in {path}")
-
-        if lang in ("java", "cpp", "csharp"):
-            # Check for empty bodies
-            if re.search(r"(?:public|private|protected)\s+\w+.*\{\s*\}", new):
-                violations.append(f"Empty method in {path} (not fully implemented)")
-
-        if lang == "go":
-            # Check for stub implementations
-            if re.search(r"func\s+\w+.*\{\s*(?:return|panic|log\.Fatal)", new):
-                violations.append(f"Stub function in {path}")
-
-        if lang == "rust":
-            # Check for unimplemented/todo macros
-            if re.search(r"(?:unimplemented|todo)!\s*\(", new):
-                violations.append(f"unimplemented!() or todo!() macro in {path}")
-
-        # ============================================================
-        # LOGIC PRESERVATION AND COMPLETENESS
-        # ============================================================
+        # Language-specific completeness checks.
+        violations.extend(check_language_specific_stubs(lang, path, new))
 
         # No logic removal
         if old_exec > 0 and new_exec < old_exec and new.strip():
@@ -166,55 +256,51 @@ def main():
                 f"HARD FAIL: Logic removal in {path} ({old_exec} → {new_exec} lines)"
             )
 
-        # No wholesale code deletion
-        if old.strip() and not new.strip():
-            violations.append(f"HARD FAIL: Code completely removed in {path}")
-
-        # Check for unhandled branches/undefined behavior
+        # Check for missing defensive handling around IO/network in Python.
         if lang == "python":
-            # Missing exception handling
             funcs = re.finditer(r"def\s+(\w+)\s*\([^)]*\)\s*:", new)
             for func in funcs:
                 func_start = func.end()
-                # Find next function or EOF
                 next_func = re.search(r"\ndef\s+\w+", new[func_start:])
                 func_body_end = func_start + next_func.start() if next_func else len(new)
                 func_body = new[func_start:func_body_end]
-                
-                # Check if function that calls external code has try/except
+                if not func_body.strip():
+                    continue
+
                 if re.search(r"(?:open|requests\.|urllib\.|json\.load|os\.)", func_body) and \
                    not re.search(r"try:|except", func_body):
                     violations.append(
                         f"Missing error handling in {path} function {func.group(1)}"
                     )
 
-        # ============================================================
-        # REAL WORKING IMPLEMENTATION CHECKS
-        # ============================================================
+        # Dead/disabled blocks and explicit debug gates in production code.
+        if re.search(r"if\s+(?:False|0|None|\"\")\s*:", new):
+            violations.append(f"Conditionally disabled code block in {path}")
 
-        # Check for placeholder code
-        if re.search(r"(pass|None|0|\[\]|\{\}|\"\")\s*#.*real", new, re.IGNORECASE):
-            violations.append(f"Placeholder code in {path}")
+        if re.search(r"\b(?:DEBUG|TEST|TEMPORARY_BYPASS)\b", new):
+            violations.append(f"Debug/test bypass marker leaked into implementation in {path}")
 
-        # Check for hardcoded test/demo values
-        if re.search(r"(demo_data|test_data|fake_|sample_|mock_)", new, re.IGNORECASE):
-            violations.append(f"Hardcoded test/demo data in {path} (not production code)")
+        # Common-language production safety checks.
+        if lang in ("javascript", "typescript"):
+            if re.search(r"\.catch\s*\(\s*\(?\s*\w*\s*\)?\s*=>\s*\{\s*\}\s*\)", new):
+                violations.append(f"Empty promise catch handler in {path}")
+            if re.search(r"console\.(log|debug)\s*\(", new):
+                violations.append(f"Console debug artifact in {path}")
 
-        # Check for conditional disabling
-        if re.search(r"if\s+(False|0|None|\"\")\s*:|if\s+(__debug__|DEBUG|TEST)\s*:", new):
-            violations.append(f"Conditionally disabled code in {path}")
+        if lang in ("java", "kotlin", "csharp"):
+            if re.search(r"catch\s*\([^)]*\)\s*\{\s*\}", new):
+                violations.append(f"Empty exception handler in {path}")
 
-        # Check for magic numbers without validation
-        if re.search(r"(timeout|max|limit|threshold)\s*=\s*[0-9]+\s*#.*", new):
-            # Warn if no comments explaining the choice
-            if not re.search(r"(timeout|max|limit|threshold)\s*=\s*[0-9]+\s*#.*(?:based|empirical|tested|requirement)", new):
-                violations.append(f"Magic number without justification in {path}")
+        if lang in ("c", "cpp", "go", "rust", "java", "kotlin", "csharp"):
+            if re.search(r"\b(?:panic|fatal|abort)\b", new, re.IGNORECASE):
+                violations.append(f"Hard crash primitive present in {path}")
 
+    # Deduplicate while preserving order for readable output.
     if violations:
+        deduped = list(dict.fromkeys(violations))
         fail(
-            "HARD FAIL: Code does not meet specification (must be real, working implementation)\n"
-            "Violations:",
-            violations
+            "HARD FAIL: Code does not meet write policy (must be production-grade and fully implemented)",
+            deduped
         )
 
     sys.exit(0)

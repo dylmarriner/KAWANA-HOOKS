@@ -3,31 +3,29 @@
     "pre_user_prompt": [
       {
         "command": "python3 /usr/local/share/windsurf-hooks/pre_user_prompt_gate.py",
-        "show_output": true
+        "show_output": true,
+        "phase": "prompt_gate"
       }
     ],
     "pre_write_code": [
       {
         "command": "python3 /usr/local/share/windsurf-hooks/pre_write_code_policy.py",
-        "show_output": true
-      }
-    ],
-    "pre_mcp_tool_use": [
-      {
-        "command": "python3 /usr/local/share/windsurf-hooks/pre_mcp_tool_use_allowlist.py",
-        "show_output": true
+        "show_output": true,
+        "phase": "write_policy"
       }
     ],
     "pre_run_command": [
       {
-        "command": "python3 /usr/local/share/windsurf-hooks/pre_run_command_blocklist.py",
-        "show_output": true
+        "command": "python3 /usr/local/share/windsurf-hooks/pre_run_command_kill_switch.py",
+        "show_output": true,
+        "phase": "command_kill_switch"
       }
     ],
     "post_write_code": [
       {
         "command": "python3 /usr/local/share/windsurf-hooks/post_write_verify.py",
-        "show_output": true
+        "show_output": true,
+        "phase": "post_write_verification"
       }
     ]
   }

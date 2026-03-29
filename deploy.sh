@@ -22,6 +22,15 @@ WINDSURF_SRC="${REPO_DIR}/windsurf"
 ANTIGRAVITY_SRC="${REPO_DIR}/antigravity"
 IMPORTED_SKILLS_SRC="${REPO_DIR}/imported-skills"
 
+# Only the actively configured Windsurf hooks should be deployed.
+# This avoids shipping every experimental or legacy hook in the repo.
+ACTIVE_WINDSURF_HOOKS=(
+    "pre_user_prompt_gate.py"
+    "pre_write_code_policy.py"
+    "pre_run_command_kill_switch.py"
+    "post_write_verify.py"
+)
+
 WINDSURF_HOOKS_DEST1="/usr/local/share/windsurf-hooks"
 WINDSURF_HOOKS_DEST2="/root/.codeium/hooks"
 WINDSURF_DEST="/etc/windsurf"
@@ -62,6 +71,17 @@ backup_existing() {
     fi
 }
 
+reset_destination() {
+    local dest="$1"
+
+    if [[ -e "$dest" ]]; then
+        log_warn "Cleaning existing destination: $dest"
+        rm -rf "$dest"
+    fi
+
+    mkdir -p "$(dirname "$dest")"
+}
+
 deploy_directory() {
     local src="$1"
     local dest="$2"
@@ -72,12 +92,11 @@ deploy_directory() {
     fi
     
     log_info "Deploying $src to $dest"
-    
-    # Backup existing destination
-    backup_existing "$dest"
-    
+
+    # Clean destination before deploying to avoid stale files
+    reset_destination "$dest"
+
     # Copy files
-    mkdir -p "$(dirname "$dest")"
     cp -r "$src" "$dest"
     
     # Set permissions for directories
@@ -93,6 +112,36 @@ deploy_directory() {
     chown -R "$OWNER" "$dest"
     
     log_info "Deployed to $dest with permissions set"
+}
+
+deploy_selected_windsurf_hooks() {
+    local src="$1"
+    local dest="$2"
+
+    if [[ ! -d "$src" ]]; then
+        log_error "Windsurf hooks source directory not found: $src"
+        return 1
+    fi
+
+    log_info "Deploying active Windsurf hooks to $dest"
+    reset_destination "$dest"
+    mkdir -p "$dest"
+
+    local hook_name
+    for hook_name in "${ACTIVE_WINDSURF_HOOKS[@]}"; do
+        if [[ ! -f "${src}/${hook_name}" ]]; then
+            log_error "Active Windsurf hook missing from source: ${src}/${hook_name}"
+            return 1
+        fi
+        cp "${src}/${hook_name}" "$dest/"
+    done
+
+    find "$dest" -type d -exec chmod "$DIR_PERMS" {} \;
+    find "$dest" -type f -exec chmod "$FILE_PERMS" {} \;
+    find "$dest" -type f -name "*.py" -exec chmod "$HOOK_PERMS" {} \;
+    chown -R "$OWNER" "$dest"
+
+    log_info "Active Windsurf hooks deployed to $dest (${#ACTIVE_WINDSURF_HOOKS[@]} hooks)"
 }
 
 verify_deployment() {
@@ -378,38 +427,33 @@ setup_user_environment() {
     local MEMORY_DEST="${USER_HOME}/.antigravity_memory"
     local SELF_IMPROVING_DEST="${USER_HOME}/self-improving"
     local BASHRC="${USER_HOME}/.bashrc"
-    
-    if [[ ! -d "$MEMORY_DEST" ]]; then
-        log_info "Creating global memory directory at $MEMORY_DEST"
-        mkdir -p "$MEMORY_DEST"
-        if [[ -d "${ANTIGRAVITY_SRC}/memory_template" ]]; then
-            cp -r "${ANTIGRAVITY_SRC}/memory_template/"* "$MEMORY_DEST/" 2>/dev/null || true
-        fi
-        chown -R "$TARGET_USER:$TARGET_USER" "$MEMORY_DEST"
-        find "$MEMORY_DEST" -type d -exec chmod 755 {} \;
-        find "$MEMORY_DEST" -type f -exec chmod 644 {} \;
+
+    log_warn "Resetting managed user data at $MEMORY_DEST"
+    rm -rf "$MEMORY_DEST"
+    mkdir -p "$MEMORY_DEST"
+    if [[ -d "${ANTIGRAVITY_SRC}/memory_template" ]]; then
+        cp -r "${ANTIGRAVITY_SRC}/memory_template/"* "$MEMORY_DEST/" 2>/dev/null || true
     fi
-    
-    if [[ ! -d "$SELF_IMPROVING_DEST" ]]; then
-        log_info "Creating self-improving directory at $SELF_IMPROVING_DEST"
-        mkdir -p "$SELF_IMPROVING_DEST"
-        if [[ -d "${ANTIGRAVITY_SRC}/self_improving_template" ]]; then
-            cp -r "${ANTIGRAVITY_SRC}/self_improving_template/"* "$SELF_IMPROVING_DEST/" 2>/dev/null || true
-        fi
-        chown -R "$TARGET_USER:$TARGET_USER" "$SELF_IMPROVING_DEST"
-        find "$SELF_IMPROVING_DEST" -type d -exec chmod 755 {} \;
-        find "$SELF_IMPROVING_DEST" -type f -exec chmod 644 {} \;
+    chown -R "$TARGET_USER:$TARGET_USER" "$MEMORY_DEST"
+    find "$MEMORY_DEST" -type d -exec chmod 755 {} \;
+    find "$MEMORY_DEST" -type f -exec chmod 644 {} \;
+
+    log_warn "Resetting managed user data at $SELF_IMPROVING_DEST"
+    rm -rf "$SELF_IMPROVING_DEST"
+    mkdir -p "$SELF_IMPROVING_DEST"
+    if [[ -d "${ANTIGRAVITY_SRC}/self_improving_template" ]]; then
+        cp -r "${ANTIGRAVITY_SRC}/self_improving_template/"* "$SELF_IMPROVING_DEST/" 2>/dev/null || true
     fi
+    chown -R "$TARGET_USER:$TARGET_USER" "$SELF_IMPROVING_DEST"
+    find "$SELF_IMPROVING_DEST" -type d -exec chmod 755 {} \;
+    find "$SELF_IMPROVING_DEST" -type f -exec chmod 644 {} \;
     
     if [[ -f "$BASHRC" ]]; then
-        if ! grep -q "export OBSIDIAN_VAULT=" "$BASHRC"; then
-            echo 'export OBSIDIAN_VAULT=/home/fedux/founder-vault' >> "$BASHRC"
-            log_info "Added OBSIDIAN_VAULT to $BASHRC"
-        fi
-        if ! grep -q "export ANTIGRAVITY_MEMORY_DIR=" "$BASHRC"; then
-            echo 'export ANTIGRAVITY_MEMORY_DIR=~/.antigravity_memory' >> "$BASHRC"
-            log_info "Added ANTIGRAVITY_MEMORY_DIR to $BASHRC"
-        fi
+        sed -i '/export OBSIDIAN_VAULT=/d' "$BASHRC"
+        sed -i '/export ANTIGRAVITY_MEMORY_DIR=/d' "$BASHRC"
+        echo 'export OBSIDIAN_VAULT=/home/fedux/founder-vault' >> "$BASHRC"
+        echo 'export ANTIGRAVITY_MEMORY_DIR=~/.antigravity_memory' >> "$BASHRC"
+        log_info "Refreshed managed Antigravity environment variables in $BASHRC"
     fi
 }
 
@@ -439,6 +483,8 @@ deploy_windsurf_user() {
     local USER_WORKFLOWS_DEST="${CODEIUM_WS}/windsurf/workflows"
     local USER_HOOKS_JSON="${CODEIUM_WS}/hooks.json"
 
+    # Reset the whole managed Windsurf user config tree so nothing stale lingers.
+    rm -rf "$CODEIUM_WS"
     mkdir -p "$MEMORIES_DIR" "$USER_SKILLS_DEST" "$USER_WORKFLOWS_DEST"
 
     # 1. Assemble global_rules.md from windsurf/rules/*.md
@@ -538,7 +584,9 @@ deploy_gemini_global() {
 
     log_info "Deploying Antigravity skills to Gemini global path: ${GEMINI_SKILLS_DEST}"
 
-    # Ensure destination exists
+    # Reset the managed Gemini Antigravity config tree so nothing stale lingers
+    rm -rf "${GEMINI_DIR}/antigravity"
+    rm -f "${GEMINI_MD}"
     mkdir -p "${GEMINI_SKILLS_DEST}"
 
     # Sync each skill directory from the deployed /etc/antigravity/skills/
@@ -601,9 +649,9 @@ main() {
     
     check_root
     
-    # Deploy windsurf-hooks to both locations
-    deploy_directory "$WINDSURF_HOOKS_SRC" "$WINDSURF_HOOKS_DEST1"
-    deploy_directory "$WINDSURF_HOOKS_SRC" "$WINDSURF_HOOKS_DEST2"
+    # Deploy only the active Windsurf hooks to both locations
+    deploy_selected_windsurf_hooks "$WINDSURF_HOOKS_SRC" "$WINDSURF_HOOKS_DEST1"
+    deploy_selected_windsurf_hooks "$WINDSURF_HOOKS_SRC" "$WINDSURF_HOOKS_DEST2"
     
     # Deploy antigravity-hooks
     deploy_directory "$ANTIGRAVITY_HOOKS_SRC" "$ANTIGRAVITY_HOOKS_DEST"
