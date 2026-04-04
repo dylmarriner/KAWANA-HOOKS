@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""
-pre_user_prompt_gate: Intent detection and plan reference extraction.
+"""pre_user_prompt_gate: Intent detection and plan reference extraction.
 
 Phase 1 of the hook pipeline (ATLAS-GATE model):
-- Detect mutation intent (code write)
+- Detect mutation intent (code write) with confidence scoring
+- Detect read-only intent to skip plan requirements
 - Extract plan references (hash or alias) from prompt
-- Emit markers to conversation context
-- Never block on plan correctness (ATLAS-GATE validates)
+- Emit structured markers to conversation context
 
 Invariant:
 - Never validate BLAKE3 hashes (ATLAS-GATE does)
@@ -18,69 +17,79 @@ Invariant:
 import json
 import re
 import sys
-from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
-def resolve_policy_path() -> Path:
-    """Resolve policy path (deployed path first, repo-local fallback for testing)."""
-    system_path = Path("/etc/windsurf/policy/policy.json")
-    local_path = Path(__file__).resolve().parents[1] / "windsurf" / "policy" / "policy.json"
-    return system_path if system_path.exists() else local_path
+# --------------------------------------------------------------------------
+# Pre-compiled keyword patterns (compiled once at module load, not per call)
+# --------------------------------------------------------------------------
+
+_MUTATION_PATTERNS = re.compile(
+    r"\b(?:"
+    r"implement|write|generate|edit|refactor|add|create|patch|modify|change|update|"
+    r"delete|remove|fix|replace|rename|move|merge|split|migrate|deploy|configure|"
+    r"setup|install|upgrade|downgrade|convert|transform|rewrite|restructure|"
+    r"override|extend|inject|insert|append|prepend"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_READONLY_PATTERNS = re.compile(
+    r"\b(?:"
+    r"explain|show|list|describe|what|why|how|find|search|debug|trace|"
+    r"read|view|display|print|check|verify|validate|compare|diff|"
+    r"inspect|analyze|audit|review|summarize|count|measure"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_PLAN_REF_PATTERNS = [
+    re.compile(r"plan\s*=\s*([a-zA-Z0-9_\-\.]+)"),
+    re.compile(r"plan\s*:\s*([a-zA-Z0-9_\-\.]+)"),
+    re.compile(r"/docs/plans/([a-zA-Z0-9_\-]+)\.md"),
+    re.compile(r"\.kaiza/plans/([a-zA-Z0-9_\-]+)"),
+]
 
 
-POLICY_PATH = resolve_policy_path()
+def detect_intent(prompt: str) -> Tuple[str, float]:
+    """Classify intent as mutation, readonly, or ambiguous with confidence.
 
-
-def detect_mutation_intent(prompt: str) -> bool:
+    Returns (intent, confidence) where intent is one of:
+      'mutation'  — user wants to change code
+      'readonly'  — user wants to inspect/understand code
+      'ambiguous' — cannot determine
     """
-    Detect if user intends to mutate code.
-    
-    High-confidence mutation keywords:
-    - implement, write, generate, edit, refactor, add, create, patch, modify
-    """
-    mutation_keywords = [
-        r"\b(implement|write|generate|edit|refactor|add|create|patch|modify|change|update)\b",
-    ]
-    
-    for pattern in mutation_keywords:
-        if re.search(pattern, prompt, re.IGNORECASE):
-            return True
-    
-    return False
+    if not prompt or not prompt.strip():
+        return "ambiguous", 0.0
+
+    has_mutation = bool(_MUTATION_PATTERNS.search(prompt))
+    has_readonly = bool(_READONLY_PATTERNS.search(prompt))
+
+    if has_mutation and not has_readonly:
+        return "mutation", 0.95
+    if has_mutation and has_readonly:
+        # Both present — mutation takes priority but lower confidence
+        return "mutation", 0.6
+    if has_readonly and not has_mutation:
+        return "readonly", 0.9
+    return "ambiguous", 0.0
 
 
 def extract_plan_reference(prompt: str) -> Optional[str]:
-    """
-    Extract plan reference from prompt.
-    
+    """Extract plan reference (hash or alias) from prompt.
+
     Supports:
     - Full BLAKE3 hash: plan=abc123... (64 hex chars)
     - Friendly alias: plan: auth-refactor, plan=auth-refactor
     - Path hint: /docs/plans/auth-refactor.md (extracted as alias)
-    
-    Returns: hash/alias string, or None if not found
+    - Kaiza path: .kaiza/plans/<name>
+
+    Returns: hash/alias string, or None if not found.
     Note: We never validate the hash; ATLAS-GATE does.
     """
-    # Pattern 1: plan=<hash or alias>
-    match = re.search(r"plan\s*=\s*([a-zA-Z0-9_\-\.]+)", prompt)
-    if match:
-        return match.group(1)
-    
-    # Pattern 2: plan: <hash or alias>
-    match = re.search(r"plan\s*:\s*([a-zA-Z0-9_\-\.]+)", prompt)
-    if match:
-        return match.group(1)
-    
-    # Pattern 3: /docs/plans/<name>.md (extract <name>)
-    match = re.search(r"/docs/plans/([a-zA-Z0-9_\-]+)\.md", prompt)
-    if match:
-        return match.group(1)
-    
-    # Pattern 4: .kaiza/plans/<name> or similar
-    match = re.search(r"\.kaiza/plans/([a-zA-Z0-9_\-]+)", prompt)
-    if match:
-        return match.group(1)
-    
+    for pattern in _PLAN_REF_PATTERNS:
+        m = pattern.search(prompt)
+        if m:
+            return m.group(1)
     return None
 
 
@@ -88,33 +97,27 @@ def main():
     """Extract intent and plan reference from prompt."""
     try:
         payload = json.load(sys.stdin)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, ValueError):
         sys.exit(1)
 
-    prompt = (payload.get("tool_info", {}) or {}).get("prompt", "") or ""
+    prompt = (payload.get("tool_info") or {}).get("prompt", "") or ""
 
-    # Detect mutation intent
-    is_mutation = detect_mutation_intent(prompt)
-    
-    # Extract plan reference (if any)
+    intent, confidence = detect_intent(prompt)
     plan_ref = extract_plan_reference(prompt)
 
-    # Emit markers for conversation context
-    output = {}
-    
-    if is_mutation:
-        output["mutation_requested"] = True
-        if plan_ref:
-            output["plan_reference"] = plan_ref
-            output["conversation_context_marker"] = f"ATLAS_PLAN_REQUESTED={plan_ref}"
-        else:
-            output["plan_reference"] = None
-            output["conversation_context_marker"] = "ATLAS_MUTATION_NO_PLAN"
-    else:
-        output["mutation_requested"] = False
+    output = {
+        "intent": intent,
+        "confidence": confidence,
+        "mutation_requested": intent == "mutation",
+    }
 
-    # Emit markers to context (Windsurf appends to conversation_context)
-    # This helps downstream hooks (pre_mcp_tool_use checks for these markers)
+    if plan_ref:
+        output["plan_reference"] = plan_ref
+        output["conversation_context_marker"] = f"ATLAS_PLAN_REQUESTED={plan_ref}"
+    elif intent == "mutation":
+        output["plan_reference"] = None
+        output["conversation_context_marker"] = "ATLAS_MUTATION_NO_PLAN"
+
     print(json.dumps(output))
     sys.exit(0)
 

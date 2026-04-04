@@ -451,7 +451,7 @@ setup_user_environment() {
     if [[ -f "$BASHRC" ]]; then
         sed -i '/export OBSIDIAN_VAULT=/d' "$BASHRC"
         sed -i '/export ANTIGRAVITY_MEMORY_DIR=/d' "$BASHRC"
-        echo 'export OBSIDIAN_VAULT=/home/fedux/founder-vault' >> "$BASHRC"
+        echo "export OBSIDIAN_VAULT=${USER_HOME}/founder-vault" >> "$BASHRC"
         echo 'export ANTIGRAVITY_MEMORY_DIR=~/.antigravity_memory' >> "$BASHRC"
         log_info "Refreshed managed Antigravity environment variables in $BASHRC"
     fi
@@ -483,8 +483,8 @@ deploy_windsurf_user() {
     local USER_WORKFLOWS_DEST="${CODEIUM_WS}/windsurf/workflows"
     local USER_HOOKS_JSON="${CODEIUM_WS}/hooks.json"
 
-    # Reset the whole managed Windsurf user config tree so nothing stale lingers.
-    rm -rf "$CODEIUM_WS"
+    # Reset the managed Windsurf user config subdirectories so nothing stale lingers.
+    rm -rf "$MEMORIES_DIR" "$USER_SKILLS_DEST" "$USER_WORKFLOWS_DEST" "$USER_HOOKS_JSON"
     mkdir -p "$MEMORIES_DIR" "$USER_SKILLS_DEST" "$USER_WORKFLOWS_DEST"
 
     # 1. Assemble global_rules.md from windsurf/rules/*.md
@@ -584,8 +584,8 @@ deploy_gemini_global() {
 
     log_info "Deploying Antigravity skills to Gemini global path: ${GEMINI_SKILLS_DEST}"
 
-    # Reset the managed Gemini Antigravity config tree so nothing stale lingers
-    rm -rf "${GEMINI_DIR}/antigravity"
+    # Reset the managed Gemini Antigravity config subdirectories so nothing stale lingers
+    rm -rf "${GEMINI_SKILLS_DEST}"
     rm -f "${GEMINI_MD}"
     mkdir -p "${GEMINI_SKILLS_DEST}"
 
