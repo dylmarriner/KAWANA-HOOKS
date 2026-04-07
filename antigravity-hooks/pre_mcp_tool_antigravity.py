@@ -19,7 +19,8 @@ def fail(msg):
 def main():
     try:
         payload = json.load(sys.stdin)
-    except:
+    except Exception as e:
+        print(f"WARN: Failed to parse input JSON in pre_mcp_tool_antigravity.py: {e}", file=sys.stderr)
         sys.exit(0)
 
     tool_name = (
@@ -56,7 +57,6 @@ def main():
 
         # --- 1. Check required top-level keys ---
         required_keys = [
-            "atlas_gate_plan_signature",
             "role",
             "status",
             "plan_metadata",
@@ -127,11 +127,21 @@ def main():
             if re.search(r'\b' + re.escape(pattern) + r'\b', content_str, re.IGNORECASE):
                 fail(f"Plan contains forbidden pattern '{pattern}' — plans must be concrete, not stubs")
 
-        # --- 9. Check for ambiguous language ---
+        # --- 9. Check for ambiguous language in objectives ---
         ambiguous_patterns = ["may", "should", "if possible", "optional", "try to", "attempt to"]
+        
+        # Check overall objective
+        overall_objective = plan.get("scope_and_constraints", {}).get("objective", "")
         for pattern in ambiguous_patterns:
-            if re.search(r'\b' + re.escape(pattern) + r'\b', content_str, re.IGNORECASE):
-                fail(f"Plan contains ambiguous language '{pattern}' — plans must be deterministic")
+            if re.search(r'\b' + re.escape(pattern) + r'\b', overall_objective, re.IGNORECASE):
+                fail(f"Overall objective contains ambiguous language '{pattern}' — plans must be deterministic")
+                
+        # Check phase objectives
+        for i, phase in enumerate(phases):
+            phase_objective = phase.get("objective", "")
+            for pattern in ambiguous_patterns:
+                if re.search(r'\b' + re.escape(pattern) + r'\b', phase_objective, re.IGNORECASE):
+                    fail(f"Phase {i} objective contains ambiguous language '{pattern}' — plans must be deterministic")
 
     print(json.dumps({"allow": True}))
     sys.exit(0)

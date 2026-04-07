@@ -23,7 +23,8 @@ def fail(msg):
 def main():
     try:
         payload = json.load(sys.stdin)
-    except Exception:
+    except Exception as e:
+        print(f"WARN: Failed to parse input JSON in pre_write_plan_policy.py: {e}", file=sys.stderr)
         sys.exit(0)
 
     path = payload.get("path", "")
@@ -99,11 +100,19 @@ def main():
         if re.search(r'\b' + re.escape(pat) + r'\b', content_str, re.IGNORECASE):
             fail(f"HARD_BLOCK: Plan contains forbidden pattern '{pat}'. Plans must not prescribe stubs or non-real code.")
 
-    # --- 5. Check for ambiguous language (non-deterministic plans) ---
+    # --- 5. Check for ambiguous language (non-deterministic plans) in objectives ---
     ambiguous_patterns = ["may", "should", "if possible", "optional", "try to", "attempt to"]
+    
+    overall_objective = plan.get("scope_and_constraints", {}).get("objective", "")
     for pat in ambiguous_patterns:
-        if re.search(r'\b' + re.escape(pat) + r'\b', content_str, re.IGNORECASE):
-            fail(f"AMBIGUOUS_LANGUAGE: Plan contains non-deterministic language '{pat}' — plans must be concrete and enforceable")
+        if re.search(r'\b' + re.escape(pat) + r'\b', overall_objective, re.IGNORECASE):
+            fail(f"AMBIGUOUS_LANGUAGE: Overall objective contains non-deterministic language '{pat}' — plans must be concrete and enforceable")
+            
+    for i, phase in enumerate(phases):
+        phase_objective = phase.get("objective", "")
+        for pat in ambiguous_patterns:
+            if re.search(r'\b' + re.escape(pat) + r'\b', phase_objective, re.IGNORECASE):
+                fail(f"AMBIGUOUS_LANGUAGE: Phase {i} objective contains non-deterministic language '{pat}' — plans must be concrete and enforceable")
 
     # --- 6. Remediation Gate --- if The Auditor detected debt, enforce it
     if DEBT_FILE.exists():

@@ -1,765 +1,338 @@
-# Architecture Overview
+# Architecture
 
-**windsurf-hooker System Design & Philosophy**
-
----
-
-## Core Philosophy
-
-**One Principle:** Automate the boring, document the complex, verify everything.
-
-This system is designed around the principle that deployment and configuration management should require zero human intervention after initial setup. Every deployment is logged, every change is reversible, every file state is verifiable.
-
-## V5 Plan Execution Lifecycle
-
-The V5 architecture introduces a strict, machine-readable plan protocol designed for deterministic execution and tamper-resistance.
-
-### 1. Plan Discovery & Resolution (`pre_plan_resolution`)
-
-- The system dynamically scans for `PLAN.md` or `plan.json` files within the workspace.
-- The plan's scope (files, directories, allowed tools) is extracted and cached.
-- Metadata is prepared for downstream validation.
-
-### 2. Hash Seeding & Persistence (`pre_plan_immutability_enforcement`)
-
-- Upon the first tool execution after plan discovery, a SHA-256 hash of the entire plan is calculated.
-- This hash is persisted to `/tmp/windsurf_plan_hash`.
-- Any subsequent tool call must provide a matching `plan_hash` to be authorized.
-
-### 3. Session State Management (`pre_session_state_enforcement`)
-
-- A session-level state machine is enforced:
-  - **INIT**: Only `begin_session` (and plan resolution) is allowed.
-  - **ACTIVE**: Execution tools (write, run, etc.) are allowed if authorized by the plan.
-  - **CLOSED**: All operations are blocked.
-- State is managed via `/tmp/windsurf_session_state`.
-
-### 4. Intent Separation (`pre_no_reasoning_in_executor`)
-
-- A critical V5 invariant: "Antigravity decides. Windsurf executes. ATLAS enforces."
-- Executive tools are audited for narrative text, justifications, or "reasoning" artifacts.
-- Prohibited patterns (e.g., "because", "I think", "explanation") trigger immediate rejection.
-
-### 5. Multi-Layer Integrity Protection
-
-- **Pre-Write completeness**: Total implementation requirement (no TODOs/stubs).
-- **Language compliance**: Mandatory test/lint config for 15 languages.
-- **Filesystem protection**: Direct writes to `/usr/local/share/windsurf-hooks` or `/etc/windsurf` are blocked; only authorized mutation tools allowed.
-- **Coverage enforcement**: Hard fail on missing tests or mock usage in the test suite.
+**windsurf-hooker system design, data flow, and component reference**
 
 ---
 
-## Phase Mapping: V5 Hook Suite
+## Philosophy
+
+> *Antigravity decides. Windsurf executes. ATLAS enforces.*
+
+The system separates three concerns:
+
+1. **Antigravity (Google Gemini CLI)** — the reasoning agent that creates signed plans, makes decisions, and calls ATLAS-GATE-MCP tools
+2. **Windsurf (Codeium Cascade)** — the execution agent that writes code, runs commands, and modifies files
+3. **ATLAS-GATE** — the enforcement layer that intercepts every action at the hook boundary, validates it against policy, and either allows or blocks it
+
+No agent is trusted by default. Every consequential action requires authorization.
 
 ---
 
-## System Architecture
+## System Components
 
-### High-Level Design
+### 1. windsurf-hooks/ — Windsurf enforcement scripts
 
-```
-┌────────────────────────────────────────────────────────────┐
-│                    SOURCE CONTROL                          │
-│  GitHub Repository (windsurf-hooker)                       │
-│  ├── windsurf-hooks/    (Hook implementations)             │
-│  ├── windsurf/          (IDE configuration)                │
-│  ├── deploy.sh          (Deployment orchestrator)          │
-│  ├── .githooks/         (Git hook templates)               │
-│  └── docs/              (Documentation)                    │
-└──────────────────────┬─────────────────────────────────────┘
-                       │
-                       │ git clone / git pull
-                       ↓
-┌────────────────────────────────────────────────────────────┐
-│                   LOCAL MACHINE                            │
-│  Developer's Linux System                                  │
-│  ├── Repository (working directory)                        │
-│  └── ./init or git hook trigger                            │
-└──────────────────────┬─────────────────────────────────────┘
-                       │
-                       │ Deploy with sudo
-                       ↓
-┌────────────────────────────────────────────────────────────┐
-│              TARGET SYSTEM DIRECTORIES                     │
-│  ├── /usr/local/share/windsurf-hooks (System hooks)        │
-│  ├── /root/.codeium/hooks (IDE-specific hooks)             │
-│  └── /etc/windsurf (Configuration files)                   │
-└────────────────────────────────────────────────────────────┘
-```
-
-### Component Breakdown
-
-#### 1. Source Repository (GitHub)
-
-**Purpose:** Version-controlled source of truth
-
-**Contains:**
-
-- `windsurf-hooks/` — Hook scripts (Python, Bash)
-- `windsurf/` — Configuration files
-- `deploy.sh` — Deployment logic
-- `.githooks/` — Git hook templates
-- Tests, docs, examples
-
-**Characteristics:**
-
-- Immutable (all changes tracked)
-- Auditable (complete git history)
-- Reversible (can revert any change)
-- Distributed (cloneable to any system)
-
-#### 2. Initialization Layer (`./init`)
-
-**Purpose:** One-time setup; bridges repository and active system
-
-**Responsibilities:**
-
-1. Verify running environment
-2. Install git hooks in `.git/hooks/`
-3. Execute initial deployment
-4. Verify success and report status
-
-**Exit Behavior:**
-
-- Success: System ready for automatic updates
-- Failure: Error message and rollback
-
-#### 3. Deployment Script (`deploy.sh`)
-
-**Purpose:** Core orchestration engine; moves files to destinations
-
-**Key Functions:**
-
-| Function              | Purpose                                    | Safety                    |
-| --------------------- | ------------------------------------------ | ------------------------- |
-| `backup_existing()`   | Create timestamped backup before overwrite | Prevents data loss        |
-| `deploy_directory()`  | Copy files and set permissions             | Atomic operation          |
-| `verify_deployment()` | Confirm files exist with correct ownership | Catches errors early      |
-| `check_root()`        | Verify running as root                     | Prevents partial failures |
-
-**Flow:**
+Python scripts that fire as lifecycle hooks inside the Windsurf IDE. Each script reads from stdin (the hook context JSON), applies policy, and exits 0 (allow) or 1 (block).
 
 ```
-Start
-├─→ Check if running as root
-├─→ Verify source directories exist
-├─→ For each destination:
-│   ├─→ Back up existing installation
-│   ├─→ Copy files
-│   ├─→ Set directory permissions (755)
-│   ├─→ Set file permissions (644)
-│   ├─→ Set executable permissions (755 for .py)
-│   ├─→ Change ownership (root:root)
-│   └─→ Verify success
-├─→ Final integrity check
-└─→ Report results
+windsurf-hooks/
+├── pre_user_prompt_gate.py          # Intent classification, plan extraction
+├── pre_write_code_policy.py         # Code quality gate — 15 languages
+├── pre_run_command_kill_switch.py   # Command execution gate (3 modes)
+├── post_write_verify.py             # Post-write syntax + quality verification
+├── post_refusal_audit.py            # Refusal event audit trail
+├── pre_mcp_tool_use_atlas_gate.py   # MCP primary security boundary
+├── pre_mcp_tool_use_allowlist.py    # MCP tool allowlist fallback
+├── pre_run_command_blocklist.py     # Pattern-based command blocklist
+├── pre_filesystem_write*.py         # File write safety + ATLAS validation
+├── pre_write_completeness.py        # No TODOs/stubs in any write
+├── pre_write_diff_quality.py        # Diff size quality gate
+├── pre_write_code_escape_detection.py # Code escape/injection detection
+├── post_write_coverage_enforcement.py # Test coverage hard-fail
+├── post_write_observability.py      # Logging requirement enforcement
+├── post_write_semantic_diff.py      # Intent/implementation match check
+├── post_session_entropy_check.py    # Circular edit pattern detection
+└── enforcer/                        # Standalone AST enforcement sub-package
+    ├── ast_engine.py
+    ├── semantic_engine.py
+    ├── flow_engine.py
+    └── patterns.py
 ```
 
-**Design Decisions:**
+### 2. antigravity-hooks/ — Antigravity enforcement scripts
 
-- **Idempotent:** Safe to run multiple times
-- **Atomic:** All-or-nothing per destination
-- **Auditable:** Logging at each step
-- **Reversible:** Previous backups available
+Python scripts that fire as lifecycle hooks inside Google Gemini CLI. These specifically guard the ATLAS-GATE plan protocol — ensuring Antigravity can only create well-formed, complete, approved plans.
 
-#### 4. Git Hooks Layer (`.git/hooks/`)
-
-**Purpose:** Trigger deployment automatically on git operations
-
-**Hooks Installed:**
-
-| Hook            | Triggers                    | Purpose                         |
-| --------------- | --------------------------- | ------------------------------- |
-| `post-checkout` | `git clone`, `git checkout` | Deploy after code arrives       |
-| `post-merge`    | `git merge`, `git pull`     | Deploy after changes integrated |
-
-**Implementation:**
-
-```bash
-#!/bin/bash
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-if [[ -f "${REPO_DIR}/deploy.sh" ]]; then
-    sudo "${REPO_DIR}/deploy.sh" 2>/dev/null || true
-fi
+```
+antigravity-hooks/
+├── pre_mcp_tool_antigravity.py   # Plan structure validator (9 required keys)
+├── pre_plan_auditor.py           # Technical debt scanner
+├── pre_write_plan_policy.py      # Plan file JSON enforcement + remediation gate
+└── pre_write_code_policy.py      # Code quality for Antigravity writes
 ```
 
-**Design Notes:**
+### 3. windsurf/ — Windsurf IDE configuration
 
-- **Non-blocking:** Errors don't interrupt git operations
-- **Silent:** Output suppressed (prevents git message clutter)
-- **Forgiving:** `|| true` prevents hook failure on deploy error
-- **Robust:** Works from any directory via `git rev-parse`
+```
+windsurf/
+├── hooks.json                # Active hook registry
+├── policy/
+│   ├── policy.json           # Prohibited patterns, blocked commands, thresholds
+│   ├── executor_control.json # Kill switch mode: standard/execution_only/locked
+│   └── tool_whitelist.conf   # MCP tool allowlist
+├── rules/                    # Global AI rules (assembled into global_rules.md)
+│   ├── 00-kaiza-global-rules.md
+│   ├── 00-production-or-nothing.md
+│   ├── 05-defects-block-work.md
+│   └── ...
+├── skills/                   # Agent skill packages
+│   ├── MANIFEST.json
+│   ├── no-placeholders-production-code/
+│   ├── test-engineering-suite/
+│   ├── secure-by-default/
+│   └── ...
+├── global_workflows/         # Slash command workflow definitions
+│   ├── implement-feature.md
+│   ├── fix-bug.md
+│   ├── release-candidate.md
+│   └── ...
+└── operator-discipline/      # Anti-patterns and failure mode docs
+```
 
-#### 5. Target System Directories
+### 4. antigravity/ — Antigravity configuration
 
-**Purpose:** Live running configuration
+```
+antigravity/
+├── hooks.json               # Active Antigravity hook registry
+├── PLAN_SCAFFOLD.json       # Template for all ATLAS-GATE plans (10 keys, 8 phase fields)
+├── policy/
+│   └── policy.json          # V4 policy: hard-block patterns, plan schema, maturity threshold
+├── rules/                   # Antigravity global rules
+├── skills/                  # Agent skill packages (synced with Windsurf)
+│   ├── ai-persona-os-1.6.2/
+│   ├── cognitive-memory-1.0.8/
+│   └── ...
+├── memory_template/         # Agent memory file templates
+│   ├── AGENTS.md
+│   ├── MEMORY.md
+│   ├── SESSION-STATE.md
+│   └── ...
+└── global_workflows/        # Antigravity workflow definitions
+```
 
-**Three Deployments:**
+### 5. ATLAS-GATE-MCP — Cryptographic enforcement server
 
-1. **`/usr/local/share/windsurf-hooks`**
-   - System-wide accessible
-   - Readable by all users
-   - Used by global Windsurf installations
-   - Permissions: `755 (drwxr-xr-x) root:root`
+A separate Node.js MCP server ([github.com/dylanmarriner/ATLAS-GATE-MCP](https://github.com/dylanmarriner/ATLAS-GATE-MCP)) that agents communicate with via the Model Context Protocol. Provides:
 
-2. **`/root/.codeium/hooks`**
-   - IDE-specific location
-   - Codeium integration point
-   - Readable by root and windsurf process
-   - Permissions: `755 (drwxr-xr-x) root:root`
+- `begin_session` — authenticate and start a session
+- `save_plan` / `lint_plan` — submit and validate signed plans
+- `write_file` — plan-authorized writes with path allowlist enforcement
+- `read_audit_log` — query the cryptographic audit log (JSONL)
+- `generate_maturity_report` — technical debt and quality assessment
+- `verify_workspace_integrity` — workspace baseline verification
+- Cosign / Sigstore cryptographic signing of all audit events
 
-3. **`/etc/windsurf`**
-   - Standard config location
-   - System-wide configuration
-   - Read by IDE on startup
-   - Permissions: `755 (drwxr-xr-x) root:root`
+### 6. ATLAS-GATE-EXTENSION/ — Control panel UI
 
-**Why Three Locations?**
+A VS Code extension (also works in Windsurf and Cursor) providing a sidebar panel to toggle hooks, manage kill switch mode, install ATLAS-GATE-MCP, and deploy the hook system. See [ATLAS-GATE-EXTENSION/README.md](ATLAS-GATE-EXTENSION/README.md).
 
-- **Redundancy:** Multiple integration points
-- **Compatibility:** Different Windsurf versions expect different paths
-- **Modularity:** Hook scripts and config separated
-- **Scalability:** Can be extended independently
+### 7. imported-skills/ — Third-party skill packages
+
+300+ third-party SKILL.md skill packages that `deploy.sh` integrates into both the Windsurf and Antigravity skill registries.
 
 ---
 
-## Data Flow & Lifecycle
+## Data Flow
 
-### Scenario 1: Initial Setup
-
-```
-1. User clones repository
-   git clone https://github.com/org/windsurf-hooker.git
-   cd windsurf-hooker
-
-2. User runs initialization
-   ./init
-
-3. Init script runs
-   ├─→ Create .git/hooks directory
-   ├─→ Copy post-checkout hook
-   ├─→ Copy post-merge hook
-   ├─→ Make hooks executable (chmod +x)
-   └─→ Call deploy.sh with sudo
-
-4. Deploy script executes
-   ├─→ Verify running as root
-   ├─→ Back up existing installations (if any)
-   ├─→ Copy files to 3 locations
-   ├─→ Set permissions and ownership
-   └─→ Verify success
-
-5. System ready
-   ├─→ /etc/windsurf populated and readable
-   ├─→ /usr/local/share/windsurf-hooks populated and executable
-   ├─→ /root/.codeium/hooks synchronized
-   └─→ Git hooks installed and ready
-
-6. Status reported
-   [INFO] Deployment complete!
-   Files deployed to:
-   - /usr/local/share/windsurf-hooks
-   - /root/.codeium/hooks
-   - /etc/windsurf
-```
-
-### Scenario 2: Pulling Updates
+### Windsurf IDE request lifecycle
 
 ```
-1. Developer pushes changes
-   git push origin main
-
-2. Team member updates
-   git pull origin main
-
-3. Git runs post-merge hook automatically
-   └─→ Calls deploy.sh with sudo
-
-4. Deploy script updates files
-   ├─→ Backup current versions
-   ├─→ Copy new versions from repo
-   ├─→ Verify permissions/ownership
-   └─→ Complete silently
-
-5. Developer gets notification (optional logging)
-   [INFO] Running auto-deployment after git merge...
-   [INFO] Deployment complete!
-
-Result: Latest code deployed automatically, zero manual steps
+User types a prompt
+        │
+        ▼
+pre_user_prompt_gate.py
+  • Detects mutation intent (regex keyword match)
+  • Extracts plan reference (hash, alias, or path)
+  • Emits ATLAS_PLAN_REQUESTED or ATLAS_MUTATION_NO_PLAN
+  • Never blocks — annotation only
+        │
+        ▼ (if code write)
+pre_write_code_policy.py
+  • Loads prohibited_patterns from policy.json
+  • Per-language stub detection (15 languages)
+  • Logic removal guard (line count comparison)
+  • Python AST: empty functions, swallowed exceptions
+  • BLOCKS on violation (exit 1)
+        │
+        ▼ (code is written)
+post_write_verify.py
+  • Python syntax check via compile()
+  • Brace/bracket balance check
+  • Incomplete markers (TODO, FIXME, XXX, HACK)
+  • Mock/stub patterns in test files → hard fail
+  • Per-language unsafe API checks
+  • BLOCKS on violation (exit 1)
+        │
+        ▼ (if shell command)
+pre_run_command_kill_switch.py
+  • Reads mode from executor_control.json
+  • locked → block ALL commands
+  • execution_only → block ALL direct commands
+  • standard → pattern-based blocking
+  • BLOCKS on violation (exit 1)
+        │
+        ▼ (if MCP tool call)
+pre_mcp_tool_use_atlas_gate.py
+  • Validates tool against ATLAS_GATE_OPS allowlist
+  • Enforces MCP-only execution boundary
+  • BLOCKS non-ATLAS tools (exit 1)
 ```
 
-### Scenario 3: Rollback After Failed Deployment
+### Antigravity plan creation lifecycle
 
 ```
-1. User detects problem
-   $ ls /etc/windsurf
-   # Missing files or corrupted
-
-2. User runs rollback
-   sudo ./scripts/rollback.sh
-
-3. Rollback script
-   ├─→ List available backups
-   ├─→ Ask which backup to restore
-   ├─→ Restore selected backup
-   ├─→ Verify restoration success
-   └─→ Log action
-
-4. System restored to previous known-good state
-   $ ls /etc/windsurf
-   # Files restored
-
-Result: RTO <1 minute, zero data loss
+Antigravity calls save_plan or lint_plan
+        │
+        ▼
+pre_plan_auditor.py
+  • Scans src/, lib/, include/ for debt patterns
+  • Writes /tmp/antigravity_debt.json if debt found
+  • Does NOT block — redirects
+        │
+        ▼
+pre_mcp_tool_antigravity.py
+  • Validates 9 required plan keys
+  • Enforces role == "ANTIGRAVITY", status == "APPROVED"
+  • Checks all phase fields (8 required per phase)
+  • Blocks stub/placeholder/ambiguous language in objectives
+  • BLOCKS on violation (exit 1)
+        │
+        ▼ (if writing docs/plans/*.json)
+pre_write_plan_policy.py
+  • Full plan JSON structure validation
+  • Remediation gate: if debt file exists, plan_id must contain
+    REMEDIATION, FIX, or REPAIR
+  • BLOCKS new feature plans when debt is outstanding
 ```
 
 ---
 
-## Permission Model
+## deploy.sh — Deployment orchestration
 
-### Rationale
+The deployment script is the central orchestrator. It runs as root (via sudo) and deploys everything in one pass.
 
-The permission scheme balances three concerns:
-
-1. **Security:** Prevent accidental/unauthorized modification
-2. **Functionality:** Allow Windsurf IDE to read configuration
-3. **Maintainability:** Allow root to manage/update system
-
-### Permission Details
+### Execution sequence
 
 ```
-Directory Permissions: 755 (rwxr-xr-x)
-├─ Owner (root): read, write, execute
-├─ Group: read, execute (can enter directory)
-└─ Others: read, execute (can read contents)
+1. deploy_selected_windsurf_hooks
+   → /usr/local/share/windsurf-hooks/ (4 active hooks)
+   → /root/.codeium/hooks/ (mirror)
 
-Configuration File Permissions: 644 (rw-r--r--)
-├─ Owner (root): read, write
-├─ Group: read only
-└─ Others: read only
+2. deploy_directory antigravity-hooks
+   → /usr/local/share/antigravity-hooks/ (all 4 hooks)
 
-Executable Permissions: 755 (rwxr-xr-x)
-├─ Owner (root): read, write, execute
-├─ Group: read, execute
-└─ Others: read, execute
+3. deploy_directory windsurf
+   → /etc/windsurf/ (full config tree)
+
+4. deploy_directory antigravity
+   → /etc/antigravity/ (full config tree)
+
+5. integrate_skill_source_into_target (imported-skills → windsurf)
+   → /etc/windsurf/skills/ (300+ third-party skills)
+
+6. integrate_skill_source_into_target (imported-skills → antigravity)
+   → /etc/antigravity/skills/
+
+7. setup_user_environment
+   → ~/.antigravity_memory/ (memory templates)
+   → ~/self-improving/ (self-improvement templates)
+
+8. integrate_antigravity_skills_into_windsurf
+   → Copy unique Antigravity skills into Windsurf registry
+
+9. integrate_windsurf_skills_into_antigravity
+   → Mirror full Windsurf skill surface into Antigravity
+
+10. deploy_gemini_global
+    → ~/.gemini/antigravity/skills/ (Gemini-native skill path)
+    → ~/.gemini/GEMINI.md (assembled from antigravity/rules/*.md)
+
+11. deploy_windsurf_user
+    → ~/.codeium/windsurf/hooks.json
+    → ~/.codeium/windsurf/skills/ (user-level skills)
+    → ~/.codeium/windsurf/windsurf/workflows/
+    → ~/.codeium/windsurf/memories/global_rules.md (assembled from windsurf/rules/*.md)
+
+12. merge_windsurf_manifest_with_antigravity
+    → /etc/windsurf/skills/MANIFEST.json (unified skill index)
+
+13. verify_deployment (all 7 targets)
+14. verify_skill_counts (windsurf == antigravity)
+15. verify_windsurf_manifest_paths (all entries resolve)
 ```
 
-### Why These Specific Values?
+### Safety properties
 
-| Permission   | Value     | Reason                                                                 |
-| ------------ | --------- | ---------------------------------------------------------------------- |
-| Directories  | 755       | Must be executable to enter; world-readable for discovery              |
-| Config files | 644       | Readable by all (Windsurf runs as varied users); writable by root only |
-| Scripts      | 755       | Must be executable by system; globally readable                        |
-| Ownership    | root:root | Only root can modify; all users can read                               |
-
-### Access Control Matrix
-
-| User Type   | /etc/windsurf        | /usr/local/share/... | /root/.codeium/...   |
-| ----------- | -------------------- | -------------------- | -------------------- |
-| root        | Read, Write, Execute | Read, Write, Execute | Read, Write, Execute |
-| windsurf    | Read, Execute        | Read, Execute        | Read, Execute        |
-| Other users | Read, Execute        | Read, Execute        | No Access            |
+- **Idempotent** — safe to run multiple times, same result
+- **Atomic per destination** — clean wipe + fresh copy (no stale files)
+- **Backed up** — each target backed up before overwrite
+- **Verified** — each target verified after deploy
+- **Root-only** — all system paths require root; user paths use `$SUDO_USER`
 
 ---
 
-## Error Handling & Resilience
+## Permission model
 
-### Anticipated Failure Modes
+| Path | Permissions | Owner | Why |
+|------|------------|-------|-----|
+| System dirs | `755` | root:root | World-readable, root-writable |
+| Config files | `644` | root:root | World-readable (Windsurf reads as varied users) |
+| Python hooks | `755` | root:root | Executable by all, modifiable by root only |
+| User dirs | `755` | $USER | User-owned for user-level config |
+| Memory files | `644` | $USER | User-readable/writable |
 
-#### 1. Insufficient Permissions
+---
 
-**Scenario:** User runs deploy.sh without sudo  
-**Detection:** `check_root()` function  
-**Recovery:** Error message explains root requirement
+## VS Code Extension architecture
 
-#### 2. Source Directory Missing
-
-**Scenario:** Corrupted repo clone  
-**Detection:** Verify source before copying  
-**Recovery:** Abort with error; suggest re-cloning
-
-#### 3. Destination Unwritable
-
-**Scenario:** /etc/ or /usr/local/share/ not writable  
-**Detection:** cp command fails  
-**Recovery:** Error logged; previous backup left intact
-
-#### 4. Partial Deployment
-
-**Scenario:** Some files deployed, deployment interrupted  
-**Detection:** Verification step after all copies  
-**Recovery:** Rollback previous backup if verification fails
-
-#### 5. Backup Corruption
-
-**Scenario:** Previous backup is unreadable  
-**Detection:** Manual verification by operator  
-**Recovery:** Use older backup or restore from source control
-
-### Error Handling Code
-
-```bash
-# Pattern 1: Abort on error
-check_root() {
-    if [[ $EUID -ne 0 ]]; then
-        log_error "This script must be run as root"
-        exit 1  # Fail immediately
-    fi
-}
-
-# Pattern 2: Safe copy with verification
-deploy_directory() {
-    local src="$1"
-    local dest="$2"
-
-    # Verify source exists
-    if [[ ! -d "$src" ]]; then
-        log_error "Source directory not found: $src"
-        return 1  # Caller decides to continue or fail
-    fi
-
-    # Backup before modifying
-    backup_existing "$dest"
-
-    # Copy with error check
-    if ! cp -r "$src" "$dest"; then
-        log_error "Copy failed: $src → $dest"
-        return 1
-    fi
-
-    # Set permissions
-    find "$dest" -type d -exec chmod 755 {} \; || return 1
-    find "$dest" -type f -exec chmod 644 {} \; || return 1
-
-    # Verify result
-    if [[ ! -d "$dest" ]]; then
-        log_error "Deployment verification failed for $dest"
-        return 1
-    fi
-
-    return 0  # Success
-}
+```
+ATLAS-GATE-EXTENSION/src/
+├── extension.ts       # Activation: registers commands, fires auto-deploy
+├── deployer.ts        # deploy.sh runner, SHA-256 staleness, sudo terminal fallback
+├── hooksManager.ts    # ALL_HOOKS canonical list, hooks.json read/write
+├── mcpManager.ts      # extension-config.json I/O, MCP install orchestration
+└── panelProvider.ts   # Sidebar webview — all HTML/CSS/JS inline
 ```
 
-### Recovery Procedures
+### Auto-deploy on activation
 
-**Automatic (on error):**
-
-- Abort current operation
-- Leave previous backup intact
-- Report error to operator
-
-**Manual (operator initiated):**
-
-```bash
-# Check what's wrong
-ls -la /etc/windsurf
-stat /etc/windsurf
-
-# Restore previous version
-sudo cp -r /etc/windsurf.backup.1704067200 /etc/windsurf
-
-# Re-deploy from source
-sudo ./deploy.sh
+```
+activate()
+  └─ setImmediate → deployHooks(force=false)
+        ├─ SHA-256 hash of .py file mtimes (windsurf-hooks/ + antigravity-hooks/)
+        ├─ compare with ExtensionContext.globalState hash
+        ├─ if unchanged AND < 24h → skip (silent)
+        └─ else → sudo deploy.sh
+              ├─ success    → update globalState, show notification
+              ├─ sudo error → open ATLAS-GATE Deploy terminal (pre-filled command)
+              └─ other err  → log to output channel (silent, no popup)
 ```
 
 ---
 
-## Performance Characteristics
+## Security model
 
-### Deployment Time
-
-| Operation              | Typical Duration |
-| ---------------------- | ---------------- |
-| Backup creation        | <100ms           |
-| File copy (small repo) | 1-2 seconds      |
-| Permission setting     | <500ms           |
-| Verification           | <200ms           |
-| **Total**              | **2-4 seconds**  |
-
-### Storage Requirements
-
-| Component                       | Size    |
-| ------------------------------- | ------- |
-| windsurf-hooks/                 | ~2 MB   |
-| windsurf/                       | ~15 MB  |
-| Backups per deployment          | ~17 MB  |
-| **Total (with 30-day backups)** | ~500 MB |
-
-### Scalability Considerations
-
-**Current Design Supports:**
-
-- ✅ Single-system deployment
-- ✅ Multiple deployment destinations
-- ✅ Large file sets (100MB+)
-- ✅ Frequent deployments (1/minute)
-
-**Future Extensions:**
-
-- Multi-system rollout (Ansible)
-- Rolling deployments
-- Canary deployments
-- Health check integration
+| Threat | Mitigation |
+|--------|-----------|
+| AI writes stubs/incomplete code | `pre_write_code_policy.py` — hard block |
+| AI executes dangerous shell commands | `pre_run_command_kill_switch.py` — mode-based gate |
+| AI modifies enforcement files | `pre_filesystem_write_enforcement_protection.py` — hard block |
+| AI creates new feature plans while debt exists | `pre_write_plan_policy.py` remediation gate |
+| Unauthenticated MCP tool calls | `pre_mcp_tool_use_atlas_gate.py` — allowlist-only |
+| Unsigned plans | ATLAS-GATE-MCP Cosign verification |
+| Tampered audit log | Cryptographic chaining in audit-log.jsonl |
+| Plan modification during execution | SHA-256 plan hash locked at session start |
+| Non-root hook modification | All system hooks owned root:root, perms 755 |
 
 ---
 
-## Security Architecture
-
-### Threat Model
-
-| Threat                    | Impact              | Mitigation                               |
-| ------------------------- | ------------------- | ---------------------------------------- |
-| Unauthorized deployment   | System compromise   | Root-only execution, sudo                |
-| Undetected tampering      | Silent corruption   | Backups, checksums, version control      |
-| Unauthorized modification | Data corruption     | File permissions (644), ownership (root) |
-| Privilege escalation      | Full system control | Isolated to /etc/ and system directories |
-| Data loss on bad deploy   | Unavailable system  | Timestamped backups before each deploy   |
-
-### Control Implementation
-
-#### 1. Access Control
-
-```bash
-# Only root can execute deployment
-check_root() {
-    if [[ $EUID -ne 0 ]]; then
-        log_error "This script must be run as root"
-        exit 1
-    fi
-}
-
-# Only root can modify files
-chown -R root:root "$dest"
-```
-
-#### 2. Audit Trail
-
-```bash
-# All deployments logged
-[INFO] Deploying windsurf to /etc/windsurf
-[INFO] Backed up to /etc/windsurf.backup.1704067200
-[INFO] Deployment complete!
-
-# Git history preserved
-git log --all | grep "Deploy\|Update\|Add"
-```
-
-#### 3. Integrity Verification
-
-```bash
-# Backups are timestamped and retained
-ls -la /etc/windsurf.backup.*
-
-# Permissions verified post-deployment
-stat /etc/windsurf  # Should show: root:root, 755
-```
-
-#### 4. Least Privilege
-
-```bash
-# Windsurf runs as non-root user
-# But reads from root-owned /etc/windsurf
-# File permissions allow world-read (644)
-```
-
----
-
-## Monitoring & Observability
-
-### What to Monitor
-
-```
-Deployment Frequency
-├─→ Healthy range: 1-5 per hour during development
-├─→ Alert if: >10 per hour (possible runaway)
-└─→ Alert if: 0 per day (possible hook failure)
-
-Backup Accumulation
-├─→ Healthy range: 30 backups (30 days retention)
-├─→ Alert if: >100 backups (storage filling up)
-└─→ Cleanup: Delete >30 days old
-
-File Integrity
-├─→ Check ownership: Should be root:root
-├─→ Check permissions: Should be 755/644
-├─→ Check existence: All files should be present
-└─→ Action if failed: Re-run deploy.sh
-
-Deployment Success Rate
-├─→ Healthy range: 99%+
-├─→ Alert if: <95% success rate
-└─→ Investigation: Check logs, verify permissions
-```
-
-### Logging Points
-
-```bash
-# Each step is logged
-[INFO] Deploying windsurf-hooks to /usr/local/share/windsurf-hooks
-[INFO] Deployed to /usr/local/share/windsurf-hooks with permissions set
-[WARN] Backing up existing /etc/windsurf to /etc/windsurf.backup.1704067200
-[INFO] Verification passed for /etc/windsurf
-[INFO] Deployment complete!
-```
-
----
-
-## Design Decisions & Trade-offs
-
-### Decision 1: Three Deployment Locations
-
-**Decision:** Deploy windsurf-hooks to both `/usr/local/share/` and `/root/.codeium/`
-
-**Rationale:**
-
-- Different Windsurf versions look in different paths
-- Redundancy ensures compatibility
-- Can be deprecated as versions consolidate
-
-**Trade-off:**
-
-- ➕ Better compatibility
-- ➕ Easier migration
-- ➖ Storage duplication
-- ➖ Slightly longer deploy time
-
-### Decision 2: Root-Only Execution
-
-**Decision:** Deploy script must run as root (via sudo)
-
-**Rationale:**
-
-- /etc/ and /usr/local/share/ require root access
-- Prevents accidental partial deployments
-- Enforces deliberate administrative action
-
-**Trade-off:**
-
-- ➕ Strong access control
-- ➕ Auditable (sudo logs all execution)
-- ➖ Requires sudo configuration
-- ➖ Cannot be run by non-admin users
-
-### Decision 3: Timestamped Backups (Not Versioned Backups)
-
-**Decision:** Backups are timestamped copies, not git history
-
-**Rationale:**
-
-- Simple and understandable (no hidden complexity)
-- Fast recovery without requiring git knowledge
-- Works even if git is corrupted
-- Easy to clean up by age (mtime-based)
-
-**Trade-off:**
-
-- ➕ Operator-friendly
-- ➕ Simple cleanup (cron job)
-- ➖ Requires manual cleanup (no auto-purge)
-- ➖ Storage growth without policy
-
-### Decision 4: Idempotent (Runnable Multiple Times)
-
-**Decision:** deploy.sh can be run repeatedly with same result
-
-**Rationale:**
-
-- Safe to re-run if unsure deployment succeeded
-- Integration with monitoring/alerting easier
-- Beginners can "retry" without worrying
-- No state management complexity
-
-**Trade-off:**
-
-- ➕ Resilient and forgiving
-- ➕ Simple to understand
-- ➖ Slower (backs up on every run)
-- ➖ Disk space cost
-
----
-
-## Future Architecture Directions
-
-### Phase 2: Multi-System Orchestration
-
-```
-Ansible Playbook Wrapper
-├─→ Coordinate deployments across multiple machines
-├─→ Rolling deployment (zero downtime)
-├─→ Rollback all systems on failure
-└─→ Centralized logging and audit trail
-```
-
-### Phase 3: Health Checks & Auto-Recovery
-
-```
-Monitoring Agent
-├─→ Continuous verification of deployed files
-├─→ Detect and alert on corruption
-├─→ Auto-trigger redeployment on detected issues
-└─→ Report metrics to monitoring system
-```
-
-### Phase 4: Policy-Based Deployment
-
-```
-Configuration Management
-├─→ Support different environments (dev/staging/prod)
-├─→ Feature flags for selective deployment
-├─→ Gradual rollout (canary deployments)
-└─→ Environment-specific configuration
-```
-
----
-
-## Implementation Notes for Developers
-
-### Key Design Patterns Used
-
-**1. Function Composition**
-
-```bash
-main() {
-    check_root
-    deploy_directory "$src1" "$dest1"
-    deploy_directory "$src2" "$dest2"
-    verify_deployment "$dest1"
-}
-```
-
-**2. Error Handling with Return Codes**
-
-```bash
-if deploy_directory "$src" "$dest"; then
-    log_info "Success"
-else
-    log_error "Failed"
-    exit 1
-fi
-```
-
-**3. Logging Wrapper**
-
-```bash
-log_info() { echo -e "${GREEN}[INFO]${NC} $1"; }
-log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
-```
-
-**4. Path Resolution (Git-aware)**
-
-```bash
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ ! -d "${REPO_DIR}/windsurf" ]]; then
-    REPO_DIR="$(git rev-parse --show-toplevel 2>/dev/null)"
-fi
-```
-
----
-
-## Related Documents
-
-- [SECURITY.md](SECURITY.md) - Security policies and compliance
-- [docs/architecture/adr/](docs/architecture/adr/) - Architecture Decision Records
-- [docs/architecture/diagrams.md](docs/architecture/diagrams.md) - Visual diagrams
-- [CONTRIBUTING.md](CONTRIBUTING.md) - Development guide
+## Related documents
+
+| Document | Content |
+|----------|---------|
+| [README.md](README.md) | Project overview and quick start |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Step-by-step deployment guide |
+| [HOOK_QUICK_REFERENCE.md](HOOK_QUICK_REFERENCE.md) | Hook cheat sheet |
+| [ATLAS_GATE_INTEGRATION.md](ATLAS_GATE_INTEGRATION.md) | ATLAS-GATE-MCP deep-dive |
+| [SECURITY.md](SECURITY.md) | Security policy |
+| [ATLAS-GATE-EXTENSION/README.md](ATLAS-GATE-EXTENSION/README.md) | Extension documentation |

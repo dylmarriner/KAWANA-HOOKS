@@ -54,7 +54,8 @@ def scan_file_for_debt(file_path: Path, all_patterns: list) -> list:
 def main():
     try:
         payload = json.load(sys.stdin)
-    except Exception:
+    except Exception as e:
+        print(f"WARN: Failed to parse input JSON in pre_plan_auditor.py: {e}", file=sys.stderr)
         sys.exit(0)
 
     # Only activate for plan-writing tools
@@ -64,19 +65,35 @@ def main():
 
     # Load policy for audit scope
     policy_path = Path("/etc/antigravity/policy/policy.json")
-    if not policy_path.exists():
-        sys.exit(0)
+    policy = {}
+    if policy_path.exists():
+        try:
+            policy = json.loads(policy_path.read_text())
+        except Exception as e:
+            print(f"WARN: Failed to parse policy JSON in pre_plan_auditor.py: {e}", file=sys.stderr)
 
-    policy = json.loads(policy_path.read_text())
     scope_dirs = policy.get("audit_scope", ["src"])
-    all_patterns = (
-        policy.get("plan_requirements", {}).get("hard_block_patterns", []) +
-        policy.get("plan_requirements", {}).get("critical_block_patterns", [])
-    )
+    
+    # Bug 2: Provide fallback patterns if policy lacks them
+    all_patterns = []
+    if "plan_requirements" in policy:
+        all_patterns = (
+            policy.get("plan_requirements", {}).get("hard_block_patterns", []) +
+            policy.get("plan_requirements", {}).get("critical_block_patterns", [])
+        )
+    
+    if not all_patterns:
+        all_patterns = HARD_BLOCK_PATTERNS + CRITICAL_PATTERNS
 
     # Scan scoped directories
     violations = []
-    workspace = Path(payload.get("workspace_root", "."))
+    
+    # Bug 3: Use specific fallback for ATLAS-GATE-MCP
+    default_workspace = "/home/lin/Documents/ATLAS-GATE-MCP"
+    workspace = Path(payload.get("workspace_root", default_workspace))
+    if not workspace.exists() or str(workspace) == ".":
+        workspace = Path(default_workspace)
+
     for s in scope_dirs:
         target = workspace / s
         if not target.exists():

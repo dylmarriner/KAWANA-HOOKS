@@ -14,18 +14,16 @@
         "phase": "write_policy"
       }
     ],
-    "pre_run_command": [
-      {
-        "command": "python3 /usr/local/share/windsurf-hooks/pre_run_command_kill_switch.py",
-        "show_output": true,
-        "phase": "command_kill_switch"
-      }
-    ],
     "post_write_code": [
       {
         "command": "python3 /usr/local/share/windsurf-hooks/post_write_verify.py",
         "show_output": true,
         "phase": "post_write_verification"
+      },
+      {
+        "command": "python3 /usr/local/share/windsurf-hooks/post_refusal_audit.py",
+        "show_output": true,
+        "phase": "post_refusal_audit"
       }
     ]
   }

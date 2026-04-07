@@ -30,10 +30,10 @@ def check_python_ast(code, path):
                     if len(handler.body) == 0 or (len(handler.body) == 1 and isinstance(handler.body[0], ast.Pass)):
                         violations.append(f"Empty catch/except block at line {handler.lineno}")
             
-            # Bullshit returns
+            # Bullshit returns (only None counts as stub, False/0 are valid)
             if isinstance(node, ast.Return):
                 if isinstance(node.value, ast.Constant):
-                    if node.value.value in (None, "", False):
+                    if node.value.value is None:
                         violations.append(f"Literal return ({node.value.value}) at line {node.lineno} (stub indicator)")
                 elif isinstance(node.value, ast.Name) and node.value.id == "undefined":
                     violations.append(f"Return undefined at line {node.lineno}")
@@ -45,15 +45,22 @@ def check_python_ast(code, path):
 def main():
     try:
         payload = json.load(sys.stdin)
-    except:
+    except Exception as e:
+        print(f"WARN: Failed to parse input JSON in pre_write_code_policy.py: {e}", file=sys.stderr)
         sys.exit(1)
 
     edits = payload.get("tool_info", {}).get("edits", [])
+    policy = {}
     policy_path = Path("/etc/antigravity/policy.json")
     if not policy_path.exists():
         policy_path = Path("/tmp/antigravity-staging/policy/policy.json")
 
-    policy = json.loads(policy_path.read_text())
+    if policy_path.exists():
+        try:
+            policy = json.loads(policy_path.read_text())
+        except Exception as e:
+            print(f"WARN: Failed to parse policy JSON in pre_write_code_policy.py: {e}", file=sys.stderr)
+
     prohibited = policy.get("prohibited_patterns", {})
 
     for e in edits:
